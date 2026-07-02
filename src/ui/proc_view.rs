@@ -232,7 +232,7 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
 
     // ── 右パネルの分割計算 ───────────────────────────────────────────────
     let has_panel = app.right_panel != RightPanel::None;
-    let panel_visible = has_panel && iw >= 100;
+    let panel_visible = has_panel && iw >= PROC_PANEL_MIN_IW;
     let (list_iw, panel_w, sx2): (usize, usize, u16) = if panel_visible {
         let liw = iw * 3 / 5;
         let pw  = iw - liw - 1;
@@ -387,10 +387,16 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
         if panel_visible {
             // 縦仕切りの下端: ┴
             let fill_left = (sx2 - mx - 1) as usize;
-            blit(buf, mx + 1, by, &"─".repeat(fill_left), fill_left, cyan);
-            blit_ch(buf, sx2, by, '┴', cyan);
             let fill_right = (mw - 2).saturating_sub(fill_left + 1).saturating_sub(st_w);
-            blit(buf, sx2 + 1, by, &"─".repeat(fill_right), fill_right, cyan);
+            if app.is_root {
+                render_root_stripe(buf, mx + 1, by, fill_left, 0);
+                blit_ch(buf, sx2, by, '┴', cyan);
+                render_root_stripe(buf, sx2 + 1, by, fill_right, fill_left + 1);
+            } else {
+                blit(buf, mx + 1, by, &"─".repeat(fill_left), fill_left, cyan);
+                blit_ch(buf, sx2, by, '┴', cyan);
+                blit(buf, sx2 + 1, by, &"─".repeat(fill_right), fill_right, cyan);
+            }
             blit(buf, sx2 + 1 + fill_right as u16, by, &status, st_w, rev);
         } else {
             render_bottom_fill(buf, mx, by, mw, &status, st_w, rev, app.is_root);

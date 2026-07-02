@@ -98,7 +98,9 @@ fn main() -> Result<()> {
                 }
             }
         }
-        let term_h = terminal.size()?.height as usize;
+        let term_size = terminal.size()?;
+        let term_h = term_size.height as usize;
+        let term_w = term_size.width as usize;
         let lh = term_h.saturating_sub(1 + 2 + HEADER_ROWS as usize).max(1);
 
         terminal.draw(|f| ui::ui(f, &app))?;
@@ -111,8 +113,9 @@ fn main() -> Result<()> {
                 if app.right_panel == proc::RightPanel::Threads {
                     let pid = app.proc_detail.pid;
                     if pid > 0 {
+                        app.thread_pid = pid;
                         match proc::get_thread_list(pid) {
-                            Ok(list) => { app.thread_entries = list; app.thread_error = None; app.thread_pid = pid; }
+                            Ok(list) => { app.thread_entries = list; app.thread_error = None; }
                             Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
                         }
                         app.thread_cursor = app.thread_cursor.min(app.thread_entries.len().saturating_sub(1));
@@ -175,21 +178,46 @@ fn main() -> Result<()> {
                             }
                         }
                         (KeyCode::Char('g'), KeyModifiers::NONE) => {
-                            app.fd_cursor = 0; app.thread_cursor = 0;
+                            match app.right_panel {
+                                proc::RightPanel::Fd => { app.fd_cursor = 0; }
+                                proc::RightPanel::Threads => { app.thread_cursor = 0; }
+                                proc::RightPanel::None => {}
+                            }
                         }
                         (KeyCode::Char('G'), _) => {
-                            app.fd_cursor = app.fd_entries.len().saturating_sub(1);
-                            app.thread_cursor = app.thread_entries.len().saturating_sub(1);
+                            match app.right_panel {
+                                proc::RightPanel::Fd => {
+                                    app.fd_cursor = app.fd_entries.len().saturating_sub(1);
+                                }
+                                proc::RightPanel::Threads => {
+                                    app.thread_cursor = app.thread_entries.len().saturating_sub(1);
+                                }
+                                proc::RightPanel::None => {}
+                            }
                         }
                         (KeyCode::PageUp, _) => {
-                            app.fd_cursor = app.fd_cursor.saturating_sub(panel_lh);
-                            app.thread_cursor = app.thread_cursor.saturating_sub(panel_lh);
+                            match app.right_panel {
+                                proc::RightPanel::Fd => {
+                                    app.fd_cursor = app.fd_cursor.saturating_sub(panel_lh);
+                                }
+                                proc::RightPanel::Threads => {
+                                    app.thread_cursor = app.thread_cursor.saturating_sub(panel_lh);
+                                }
+                                proc::RightPanel::None => {}
+                            }
                         }
                         (KeyCode::PageDown, _) => {
-                            app.fd_cursor = (app.fd_cursor + panel_lh)
-                                .min(app.fd_entries.len().saturating_sub(1));
-                            app.thread_cursor = (app.thread_cursor + panel_lh)
-                                .min(app.thread_entries.len().saturating_sub(1));
+                            match app.right_panel {
+                                proc::RightPanel::Fd => {
+                                    app.fd_cursor = (app.fd_cursor + panel_lh)
+                                        .min(app.fd_entries.len().saturating_sub(1));
+                                }
+                                proc::RightPanel::Threads => {
+                                    app.thread_cursor = (app.thread_cursor + panel_lh)
+                                        .min(app.thread_entries.len().saturating_sub(1));
+                                }
+                                proc::RightPanel::None => {}
+                            }
                         }
                         (KeyCode::Char('r'), KeyModifiers::NONE) => {
                             match app.right_panel {
@@ -306,6 +334,14 @@ fn main() -> Result<()> {
                     }
                     (KeyCode::Char('r'), KeyModifiers::NONE) => {
                         refresh_procs!(app);
+                        if app.right_panel == proc::RightPanel::Threads {
+                            let pid = app.thread_pid;
+                            match proc::get_thread_list(pid) {
+                                Ok(list) => { app.thread_entries = list; app.thread_error = None; }
+                                Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
+                            }
+                            app.thread_cursor = app.thread_cursor.min(app.thread_entries.len().saturating_sub(1));
+                        }
                     }
                     (KeyCode::Char('t'), KeyModifiers::NONE) => {
                         // ツリーモード切替
@@ -399,7 +435,9 @@ fn main() -> Result<()> {
                         }
                     }
                     (KeyCode::Tab, KeyModifiers::NONE) => {
-                        if app.right_panel != proc::RightPanel::None {
+                        let panel_visible = app.right_panel != proc::RightPanel::None
+                            && term_w.saturating_sub(2) >= ui::PROC_PANEL_MIN_IW;
+                        if panel_visible {
                             app.right_panel_focus = !app.right_panel_focus;
                         }
                     }

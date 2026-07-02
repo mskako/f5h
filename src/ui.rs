@@ -18,6 +18,8 @@ pub const LEFT_W: usize = 28;
 pub const HEADER_ROWS: u16 = 7;
 /// proc モードのリストヘッダー行数（カラムヘッダー1行）
 pub const PROC_LIST_HEADER: u16 = HEADER_ROWS + 1;
+/// 右パネル（FD/Threads）を分割表示するのに必要な最小内部幅
+pub const PROC_PANEL_MIN_IW: usize = 100;
 
 // ── String / display helpers ───────────────────────────────────────────
 
@@ -746,6 +748,30 @@ fn render_header(frame: &mut Frame, main_area: Rect, inner: Rect, app: &App) {
 }
 
 /// ボトムボーダーの内側を描画する共通ヘルパー。
+/// 赤黒の "!! ROOT !!" 縞模様を x..x+w に敷く。phase は縞の位相（呼び出し元の
+/// 絶対カラム位置）を渡すことで、区切り文字を挟んだ複数区間でも縞が連続する。
+pub fn render_root_stripe(
+    buf: &mut ratatui::buffer::Buffer,
+    x: u16, y: u16, w: usize, phase: usize,
+) {
+    let warn_lbl = " !! ROOT !!";
+    let warn_w = sw(warn_lbl);
+    let stripe_red = Style::default().fg(Color::White).bg(Color::Red)
+        .add_modifier(Modifier::SLOW_BLINK | Modifier::BOLD);
+    let stripe_blk = Style::default().fg(Color::Red).bg(Color::Black)
+        .add_modifier(Modifier::SLOW_BLINK | Modifier::BOLD);
+    let mut xi = x;
+    let mut col = 0usize;
+    while col < w {
+        let remaining = w - col;
+        let chunk = warn_w.min(remaining);
+        let st = if ((col + phase) / warn_w) % 2 == 0 { stripe_red } else { stripe_blk };
+        blit(buf, xi, y, warn_lbl, chunk, st);
+        xi += chunk as u16;
+        col += chunk;
+    }
+}
+
 /// is_root=true のとき赤黒縞模様を敷き、右端に status を REVERSED で重ねる。
 /// is_root=false のとき通常の罫線 + status を描画する。
 pub fn render_bottom_fill(
@@ -756,22 +782,7 @@ pub fn render_bottom_fill(
 ) {
     let inner_w = mw.saturating_sub(2);
     if is_root {
-        let warn_lbl = " !! ROOT !!";
-        let warn_w = sw(warn_lbl);
-        let stripe_red = Style::default().fg(Color::White).bg(Color::Red)
-            .add_modifier(Modifier::SLOW_BLINK | Modifier::BOLD);
-        let stripe_blk = Style::default().fg(Color::Red).bg(Color::Black)
-            .add_modifier(Modifier::SLOW_BLINK | Modifier::BOLD);
-        let mut xi = mx + 1;
-        let mut col = 0usize;
-        while col < inner_w {
-            let remaining = inner_w - col;
-            let chunk = warn_w.min(remaining);
-            let st = if (col / warn_w) % 2 == 0 { stripe_red } else { stripe_blk };
-            blit(buf, xi, by, warn_lbl, chunk, st);
-            xi += chunk as u16;
-            col += chunk;
-        }
+        render_root_stripe(buf, mx + 1, by, inner_w, 0);
         let status_x = mx + 1 + inner_w.saturating_sub(st_w) as u16;
         blit(buf, status_x, by, status, st_w, rev);
     } else {
