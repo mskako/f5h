@@ -1095,5 +1095,300 @@ mod tests {
         assert_eq!(FdType::Pipe.tag(), "pipe  ");
         assert_eq!(FdType::File.tag(), "file  ");
         assert_eq!(FdType::Stdin.tag(), "stdin ");
+        assert_eq!(FdType::Stdout.tag(), "stdout");
+        assert_eq!(FdType::Stderr.tag(), "stderr");
+        assert_eq!(FdType::Anon.tag(), "anon  ");
+        assert_eq!(FdType::Other.tag(), "other ");
+    }
+
+    #[test]
+    fn test_sort_by_mem_ascending() {
+        let mut entries = make_entries(&[(1, "a", 0.0, 2.0), (2, "b", 0.0, 8.0), (3, "c", 0.0, 5.0)]);
+        sort_proc_entries(&mut entries, ProcSortMode::Mem, true);
+        assert_eq!(entries[0].pid, 1);
+        assert_eq!(entries[1].pid, 3);
+        assert_eq!(entries[2].pid, 2);
+    }
+
+    #[test]
+    fn test_sort_by_user_descending() {
+        let mut entries = make_entries(&[(1, "zara", 0.0, 0.0), (2, "alice", 0.0, 0.0), (3, "bob", 0.0, 0.0)]);
+        sort_proc_entries(&mut entries, ProcSortMode::User, false);
+        assert_eq!(entries[0].user, "zara");
+        assert_eq!(entries[2].user, "alice");
+    }
+
+    #[test]
+    fn test_sort_by_command_descending() {
+        let mut entries = make_entries(&[(1, "zsh", 0.0, 0.0), (2, "bash", 0.0, 0.0), (3, "cargo", 0.0, 0.0)]);
+        sort_proc_entries(&mut entries, ProcSortMode::Command, false);
+        assert_eq!(entries[0].command, "zsh");
+        assert_eq!(entries[2].command, "bash");
+    }
+
+    // ── stat_to_ja / stat_to_en ───────────────────────────────────────────
+
+    #[test]
+    fn test_stat_to_ja_base_states() {
+        assert_eq!(stat_to_ja("R"), "実行中");
+        assert_eq!(stat_to_ja("S"), "スリープ");
+        assert_eq!(stat_to_ja("D"), "I/O待ち");
+        assert_eq!(stat_to_ja("Z"), "ゾンビ");
+        assert_eq!(stat_to_ja("T"), "停止");
+        assert_eq!(stat_to_ja("t"), "トレース");
+        assert_eq!(stat_to_ja("I"), "アイドル");
+        assert_eq!(stat_to_ja("X"), "?");
+        assert_eq!(stat_to_ja(""), "?");
+    }
+
+    #[test]
+    fn test_stat_to_ja_modifier_flags() {
+        assert_eq!(stat_to_ja("S<sl+"), "スリープ 高優先 セッションL マルチスレッド フォアグラウンド");
+        assert_eq!(stat_to_ja("RN"), "実行中 低優先");
+        assert_eq!(stat_to_ja("SL"), "スリープ ページLock");
+    }
+
+    #[test]
+    fn test_stat_to_en_base_states() {
+        assert_eq!(stat_to_en("R"), "Running");
+        assert_eq!(stat_to_en("S"), "Sleeping");
+        assert_eq!(stat_to_en("D"), "I/O wait");
+        assert_eq!(stat_to_en("Z"), "Zombie");
+        assert_eq!(stat_to_en("T"), "Stopped");
+        assert_eq!(stat_to_en("t"), "Traced");
+        assert_eq!(stat_to_en("I"), "Idle");
+        assert_eq!(stat_to_en("X"), "?");
+    }
+
+    #[test]
+    fn test_stat_to_en_modifier_flags() {
+        assert_eq!(stat_to_en("S<s"), "Sleeping High-prio Session-leader");
+        assert_eq!(stat_to_en("Rl+"), "Running Multi-threaded Foreground");
+    }
+
+    // ── parse_stat_line / build_stat_string ───────────────────────────────
+
+    #[test]
+    fn test_parse_stat_line_fields() {
+        let line = "1234 (my proc) S 1 100 100 0 100 0 0 0 0 0 50 30 0 0 20 0 3 0 999";
+        let sf = parse_stat_line(line);
+        assert_eq!(sf.comm, "my proc");
+        assert_eq!(sf.state, 'S');
+        assert_eq!(sf.ppid, 1);
+        assert_eq!(sf.pgrp, 100);
+        assert_eq!(sf.session, 100);
+        assert_eq!(sf.tpgid, 100);
+        assert_eq!(sf.utime, 50);
+        assert_eq!(sf.stime, 30);
+        assert_eq!(sf.nice, 0);
+        assert_eq!(sf.num_threads, 3);
+        assert_eq!(sf.starttime, 999);
+    }
+
+    #[test]
+    fn test_parse_stat_line_comm_with_parens() {
+        // comm 自体に括弧が含まれる場合、最初の '(' と最後の ')' を使う
+        let line = "5 (cat (1)) R 1 5 5 0 5 0 0 0 0 0 10 20 0 0 20 0 1 0 500";
+        let sf = parse_stat_line(line);
+        assert_eq!(sf.comm, "cat (1)");
+        assert_eq!(sf.state, 'R');
+    }
+
+    #[test]
+    fn test_build_stat_string_all_flags() {
+        let sf = ParsedStat {
+            comm: "x".to_string(), state: 'S', ppid: 0,
+            pgrp: 100, session: 100, tpgid: 100,
+            utime: 0, stime: 0, nice: -5, num_threads: 2, starttime: 0,
+        };
+        assert_eq!(build_stat_string(&sf, 100), "S<sl+");
+    }
+
+    #[test]
+    fn test_build_stat_string_no_flags() {
+        let sf = ParsedStat {
+            comm: "x".to_string(), state: 'S', ppid: 0,
+            pgrp: 100, session: 200, tpgid: -1,
+            utime: 0, stime: 0, nice: 5, num_threads: 1, starttime: 0,
+        };
+        assert_eq!(build_stat_string(&sf, 999), "SN");
+    }
+
+    // ── decode_tty ─────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_decode_tty_none() {
+        assert_eq!(decode_tty(0), "?");
+    }
+
+    #[test]
+    fn test_decode_tty_pts() {
+        // major=136 (pts), minor=3
+        assert_eq!(decode_tty((136 << 8) | 3), "pts/3");
+    }
+
+    #[test]
+    fn test_decode_tty_console() {
+        // major=4, minor=5 (< 64) → ttyN
+        assert_eq!(decode_tty((4 << 8) | 5), "tty5");
+    }
+
+    #[test]
+    fn test_decode_tty_serial() {
+        // major=4, minor=64 (>= 64) → ttySN
+        assert_eq!(decode_tty((4 << 8) | 64), "ttyS0");
+    }
+
+    #[test]
+    fn test_decode_tty_unknown_major() {
+        assert_eq!(decode_tty((7 << 8) | 1), "7:1");
+    }
+
+    // ── build_proc_tree ───────────────────────────────────────────────────
+
+    fn make_tree_entries(data: &[(u32, u32)]) -> Vec<ProcEntry> {
+        data.iter()
+            .map(|&(pid, ppid)| ProcEntry {
+                pid, ppid, user: "u".to_string(), cpu: 0.0, mem: 0.0,
+                vsz: 0, rss: 0, stat: "S".to_string(), command: pid.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_build_proc_tree_multi_level_and_orphan() {
+        // 1 is root; 2,3 are children of 1; 4 is child of 2; 5 is an orphan
+        // (ppid=999 not present) and becomes a second root.
+        let entries = make_tree_entries(&[(1, 0), (2, 1), (3, 1), (4, 2), (5, 999)]);
+        let rows = build_proc_tree(&entries);
+        let pids: Vec<u32> = rows.iter().map(|r| entries[r.idx].pid).collect();
+        assert_eq!(pids, vec![1, 2, 4, 3, 5]);
+        assert_eq!(rows[0].prefix, "");
+        assert_eq!(rows[1].prefix, "  ├─ ");
+        assert_eq!(rows[2].prefix, "  │  └─ ");
+        assert_eq!(rows[3].prefix, "  └─ ");
+        assert_eq!(rows[4].prefix, "");
+    }
+
+    #[test]
+    fn test_build_proc_tree_empty() {
+        let entries: Vec<ProcEntry> = Vec::new();
+        assert!(build_proc_tree(&entries).is_empty());
+    }
+
+    // ── ソケット情報のパース（/proc/net/tcp 等） ────────────────────────────
+
+    #[test]
+    fn test_decode_ipv4_hex_loopback() {
+        assert_eq!(decode_ipv4_hex("0100007F"), "127.0.0.1");
+    }
+
+    #[test]
+    fn test_decode_ipv4_hex_any() {
+        assert_eq!(decode_ipv4_hex("00000000"), "0.0.0.0");
+    }
+
+    #[test]
+    fn test_decode_ipv6_hex_loopback() {
+        // ::1 は最後の 32bit ワードのみ 0x01000000 (LE)
+        assert_eq!(
+            decode_ipv6_hex("00000000000000000000000001000000"),
+            "0000:0000:0000:0000:0000:0000:0000:0001"
+        );
+    }
+
+    #[test]
+    fn test_decode_ipv6_hex_too_short() {
+        assert_eq!(decode_ipv6_hex("0011"), "?");
+    }
+
+    #[test]
+    fn test_split_addr_v4() {
+        let (ip, port) = split_addr("0100007F:1F90", false).unwrap();
+        assert_eq!(ip, "127.0.0.1");
+        assert_eq!(port, 8080);
+    }
+
+    #[test]
+    fn test_split_addr_missing_colon_is_none() {
+        assert!(split_addr("no-colon-here", false).is_none());
+    }
+
+    #[test]
+    fn test_tcp_state_str_known_and_unknown() {
+        assert_eq!(tcp_state_str("01"), "ESTABLISHED");
+        assert_eq!(tcp_state_str("0A"), "LISTEN");
+        assert_eq!(tcp_state_str("06"), "TIME_WAIT");
+        assert_eq!(tcp_state_str("FF"), "?");
+    }
+
+    #[test]
+    fn test_parse_net_tcp_line_listening_socket() {
+        let line = "0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 100 0 0 10 0";
+        let (inode, row) = parse_net_tcp_line(line, "TCP", false).unwrap();
+        assert_eq!(inode, 12345);
+        assert_eq!(row.proto, "TCP");
+        assert_eq!(row.local, "127.0.0.1:8080");
+        assert_eq!(row.remote, ""); // 0.0.0.0 は空欄扱い
+        assert_eq!(row.state, "LISTEN");
+    }
+
+    #[test]
+    fn test_parse_net_tcp_line_established_socket() {
+        let line = "1: 0100007F:1F90 0200007F:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 54321 1 0000000000000000 100 0 0 10 0";
+        let (inode, row) = parse_net_tcp_line(line, "TCP", false).unwrap();
+        assert_eq!(inode, 54321);
+        assert_eq!(row.local, "127.0.0.1:8080");
+        assert_eq!(row.remote, "127.0.0.2:443");
+        assert_eq!(row.state, "ESTABLISHED");
+    }
+
+    #[test]
+    fn test_parse_net_tcp_line_too_few_fields_is_none() {
+        assert!(parse_net_tcp_line("0: 0100007F:1F90 0A", "TCP", false).is_none());
+    }
+
+    #[test]
+    fn test_parse_net_unix_line_with_path() {
+        let line = "0000000000000000: 00000002 00000000 00010000 0001 01 12345 /run/foo.sock";
+        let (inode, row) = parse_net_unix_line(line).unwrap();
+        assert_eq!(inode, 12345);
+        assert_eq!(row.proto, "UNIX");
+        assert_eq!(row.local, "/run/foo.sock");
+    }
+
+    #[test]
+    fn test_parse_net_unix_line_abstract_socket_no_path() {
+        // パスなし（abstract socket 等）: フィールドが7個のみ
+        let line = "0000000000000000: 00000002 00000000 00010000 0001 01 67890";
+        let (inode, row) = parse_net_unix_line(line).unwrap();
+        assert_eq!(inode, 67890);
+        assert_eq!(row.local, "");
+    }
+
+    #[test]
+    fn test_parse_net_unix_line_too_few_fields_is_none() {
+        assert!(parse_net_unix_line("0000000000000000: 00000002").is_none());
+    }
+
+    // ── get_thread_list / get_fd_list（実プロセスに対する統合テスト） ───────
+
+    #[test]
+    fn test_get_thread_list_current_process() {
+        let pid = std::process::id();
+        let threads = get_thread_list(pid).expect("should read own /proc/{pid}/task");
+        assert!(!threads.is_empty());
+        // メインスレッドの TID は PID と一致する
+        assert!(threads.iter().any(|t| t.tid == pid));
+    }
+
+    #[test]
+    fn test_get_fd_list_current_process() {
+        let pid = std::process::id();
+        let entries = get_fd_list(pid).expect("should read own /proc/{pid}/fd");
+        assert!(!entries.is_empty());
+        for w in entries.windows(2) {
+            assert!(w[0].fd <= w[1].fd, "fd entries should be sorted ascending");
+        }
     }
 }
