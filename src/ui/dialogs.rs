@@ -24,7 +24,11 @@ pub(super) fn render_dir_jump_dialog(frame: &mut Frame, app: &App) {
     let rev = Style::default().add_modifier(Modifier::REVERSED);
 
     let title = if app.lang_en { " Jump to directory " } else { " ディレクトリへジャンプ " };
-    let hint = if app.lang_en { "  Enter:Jump  Esc:Cancel" } else { "  Enter:移動  Esc:キャンセル" };
+    let hint = if app.lang_en {
+        "  Enter:Jump  Tab:Complete  \u{2191}\u{2193}:History  Esc:Cancel"
+    } else {
+        "  Enter:移動  Tab:補完  \u{2191}\u{2193}:履歴  Esc:キャンセル"
+    };
     let label = if app.lang_en { "Dir: " } else { "移動先: " };
     let pw = sw(label);
 

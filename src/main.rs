@@ -13,9 +13,9 @@ use crossterm::{
 };
 use std::{io::stdout, path::PathBuf, time::Duration};
 
-use app::{App, DialogKind, DirJumpDialog, FileDialog, FuncDialog, GitDialog, GitDialogState, RunDialog, SearchState, SortMode};
+use app::{App, DialogKind, DirJumpDialog, FileDialog, FuncDialog, GitDialog, GitDialogState, RunDialog, SearchState, SortMode, TabCycle};
 use config::{Action, load_config, lookup_action};
-use fs_utils::{open_in_program, run_command, shell_quote};
+use fs_utils::{open_in_program, run_command, save_dir_jump_history, shell_quote};
 use std::sync::mpsc;
 use ui::HEADER_ROWS;
 
@@ -770,12 +770,94 @@ fn main() -> Result<()> {
                             let path = std::path::PathBuf::from(&expanded);
                             let _ = dlg;
                             match app.enter_dir_abs(&path) {
-                                Ok(()) => { app.dir_jump_dialog = None; }
+                                Ok(()) => {
+                                    app.dir_jump_dialog = None;
+                                    let entry = app.current_dir.to_string_lossy().to_string();
+                                    app.dir_jump_history.retain(|h| h != &entry);
+                                    app.dir_jump_history.insert(0, entry);
+                                    app.dir_jump_history.truncate(200);
+                                    save_dir_jump_history(&app.dir_jump_history);
+                                }
                                 Err(e) => {
                                     if let Some(ref mut d) = app.dir_jump_dialog {
                                         d.error = Some(e.to_string());
                                     }
                                 }
+                            }
+                        }
+                    }
+                    (KeyCode::Tab, _) => {
+                        let raw: String = app
+                            .dir_jump_dialog
+                            .as_ref()
+                            .map(|d| d.input.iter().collect())
+                            .unwrap_or_default();
+                        let cycling = app
+                            .dir_jump_dialog
+                            .as_ref()
+                            .and_then(|d| d.tab_cycle.clone())
+                            .filter(|tc| raw == format!("{}{}/", tc.dir_part, tc.matches[tc.idx]));
+                        if let Some(mut tc) = cycling {
+                            tc.idx = (tc.idx + 1) % tc.matches.len();
+                            let completed = format!("{}{}/", tc.dir_part, tc.matches[tc.idx]);
+                            if let Some(ref mut d) = app.dir_jump_dialog {
+                                d.input = completed.chars().collect();
+                                d.cursor = d.input.len();
+                                d.tab_cycle = Some(tc);
+                                d.error = None;
+                            }
+                        } else {
+                            let (dir_part, matches) = app.dir_jump_candidates(&raw);
+                            if !matches.is_empty() {
+                                let completed = format!("{}{}/", dir_part, matches[0]);
+                                let cycle = if matches.len() > 1 {
+                                    Some(TabCycle { dir_part, matches, idx: 0 })
+                                } else {
+                                    None
+                                };
+                                if let Some(ref mut d) = app.dir_jump_dialog {
+                                    d.input = completed.chars().collect();
+                                    d.cursor = d.input.len();
+                                    d.tab_cycle = cycle;
+                                    d.error = None;
+                                }
+                            }
+                        }
+                    }
+                    (KeyCode::Up, _) => {
+                        if let Some(ref mut d) = app.dir_jump_dialog {
+                            let next = match d.history_pos {
+                                None => 0,
+                                Some(p) => p + 1,
+                            };
+                            if next < app.dir_jump_history.len() {
+                                if d.history_pos.is_none() { d.draft = d.input.clone(); }
+                                d.history_pos = Some(next);
+                                d.input = app.dir_jump_history[next].chars().collect();
+                                d.cursor = d.input.len();
+                                d.tab_cycle = None;
+                                d.error = None;
+                            }
+                        }
+                    }
+                    (KeyCode::Down, _) => {
+                        if let Some(ref mut d) = app.dir_jump_dialog {
+                            match d.history_pos {
+                                Some(0) => {
+                                    d.history_pos = None;
+                                    d.input = std::mem::take(&mut d.draft);
+                                    d.cursor = d.input.len();
+                                    d.tab_cycle = None;
+                                    d.error = None;
+                                }
+                                Some(p) => {
+                                    d.history_pos = Some(p - 1);
+                                    d.input = app.dir_jump_history[p - 1].chars().collect();
+                                    d.cursor = d.input.len();
+                                    d.tab_cycle = None;
+                                    d.error = None;
+                                }
+                                None => {}
                             }
                         }
                     }
@@ -800,12 +882,16 @@ fn main() -> Result<()> {
                     (KeyCode::Backspace, _) => {
                         if let Some(ref mut d) = app.dir_jump_dialog {
                             if d.cursor > 0 { d.cursor -= 1; d.input.remove(d.cursor); }
+                            d.tab_cycle = None;
+                            d.history_pos = None;
                             d.error = None;
                         }
                     }
                     (KeyCode::Delete, _) => {
                         if let Some(ref mut d) = app.dir_jump_dialog {
                             if d.cursor < d.input.len() { d.input.remove(d.cursor); }
+                            d.tab_cycle = None;
+                            d.history_pos = None;
                             d.error = None;
                         }
                     }
@@ -814,6 +900,8 @@ fn main() -> Result<()> {
                         if let Some(ref mut d) = app.dir_jump_dialog {
                             d.input.insert(d.cursor, c);
                             d.cursor += 1;
+                            d.tab_cycle = None;
+                            d.history_pos = None;
                             d.error = None;
                         }
                     }
@@ -1197,6 +1285,7 @@ fn main() -> Result<()> {
                             input: init,
                             cursor: len,
                             error: None,
+                            ..Default::default()
                         });
                     }
                     Action::TreeToggle => {

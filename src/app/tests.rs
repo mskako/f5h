@@ -49,6 +49,7 @@ fn make_test_app(dir: PathBuf) -> App {
         run_dialog: None,
         func_dialog: None,
         dir_jump_dialog: None,
+        dir_jump_history: Vec::new(),
         search: None,
         last_search: String::new(),
         git_dialog: None,
@@ -1157,4 +1158,36 @@ fn test_git_dialog_transition_to_stash_msg() {
         app.git_dialog.as_ref().unwrap().state,
         GitDialogState::StashMsg { .. }
     ));
+}
+
+// ── dir_jump_candidates ─────────────────────────────────────────────────
+
+#[test]
+fn test_dir_jump_candidates_relative_prefix() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    let app = make_test_app(dir.path().to_path_buf());
+    let (dir_part, matches) = app.dir_jump_candidates("s");
+    assert_eq!(dir_part, "");
+    assert_eq!(matches, vec!["src".to_string(), "sub".to_string()]);
+}
+
+#[test]
+fn test_dir_jump_candidates_absolute_path() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("target")).unwrap();
+    let app = make_test_app(dir.path().to_path_buf());
+    let input = format!("{}/tar", dir.path().to_string_lossy());
+    let (dir_part, matches) = app.dir_jump_candidates(&input);
+    assert_eq!(dir_part, format!("{}/", dir.path().to_string_lossy()));
+    assert_eq!(matches, vec!["target".to_string()]);
+}
+
+#[test]
+fn test_dir_jump_candidates_no_match_is_empty() {
+    let dir = tempdir().unwrap();
+    let app = make_test_app(dir.path().to_path_buf());
+    let (_, matches) = app.dir_jump_candidates("nope");
+    assert!(matches.is_empty());
 }

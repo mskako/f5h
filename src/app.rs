@@ -11,8 +11,9 @@ use crate::config::{
     parse_file_colors,
 };
 use crate::fs_utils::{
-    disk_stats, fmt_datetime, get_file_info, get_git_ahead_behind, get_git_branch,
-    get_git_status, get_volume_info, resolve_name, tree_has_children, tree_list_subdirs,
+    complete_subdirs, disk_stats, fmt_datetime, get_file_info, get_git_ahead_behind,
+    get_git_branch, get_git_status, get_volume_info, load_dir_jump_history, resolve_name,
+    tree_has_children, tree_list_subdirs,
 };
 
 mod ops;
@@ -68,12 +69,23 @@ pub struct FuncDialog {
     pub selected: usize,  // フィルタリスト内の選択位置
 }
 
+/// Tab 補完でサイクル中の候補一覧
+#[derive(Clone, Debug, Default)]
+pub struct TabCycle {
+    pub dir_part: String,
+    pub matches: Vec<String>,
+    pub idx: usize,
+}
+
 /// ディレクトリジャンプダイアログの状態
 #[derive(Clone, Debug, Default)]
 pub struct DirJumpDialog {
     pub input: Vec<char>,
     pub cursor: usize,
     pub error: Option<String>,
+    pub tab_cycle: Option<TabCycle>,
+    pub history_pos: Option<usize>,
+    pub draft: Vec<char>,
 }
 
 /// ファイル名検索の状態
@@ -205,6 +217,7 @@ pub struct App {
     pub run_dialog: Option<RunDialog>,
     pub func_dialog: Option<FuncDialog>,
     pub dir_jump_dialog: Option<DirJumpDialog>,
+    pub dir_jump_history: Vec<String>,
     pub search: Option<SearchState>,
     pub last_search: String,
     pub git_dialog: Option<GitDialog>,
@@ -341,6 +354,7 @@ impl App {
             run_dialog: None,
             func_dialog: None,
             dir_jump_dialog: None,
+            dir_jump_history: load_dir_jump_history(),
             search: None,
             last_search: String::new(),
             git_dialog: None,
@@ -374,6 +388,31 @@ impl App {
         app.load_entries()?;
         app.update_file_info();
         Ok(app)
+    }
+
+    /// ディレクトリジャンプ入力の Tab 補完候補を計算する。
+    /// 戻り値: (dir_part 文字列 = 入力中の最後の "/" までの部分, マッチしたディレクトリ名一覧)
+    pub fn dir_jump_candidates(&self, raw_input: &str) -> (String, Vec<String>) {
+        let (dir_part, prefix) = match raw_input.rfind('/') {
+            Some(i) => (raw_input[..=i].to_string(), raw_input[i + 1..].to_string()),
+            None => (String::new(), raw_input.to_string()),
+        };
+        let expanded_dir = if let Some(rest) = dir_part.strip_prefix('~') {
+            std::env::var("HOME")
+                .map(|home| format!("{home}{rest}"))
+                .unwrap_or_else(|_| dir_part.clone())
+        } else {
+            dir_part.clone()
+        };
+        let base = if expanded_dir.is_empty() {
+            self.current_dir.clone()
+        } else if PathBuf::from(&expanded_dir).is_absolute() {
+            PathBuf::from(&expanded_dir)
+        } else {
+            self.current_dir.join(&expanded_dir)
+        };
+        let matches = complete_subdirs(&base, &prefix);
+        (dir_part, matches)
     }
 
     pub fn load_entries(&mut self) -> Result<()> {

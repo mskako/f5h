@@ -361,6 +361,70 @@ pub fn tree_list_subdirs(path: &PathBuf, show_hidden: bool) -> Vec<PathBuf> {
     dirs
 }
 
+/// ディレクトリジャンプの Tab 補完用: base 内の子ディレクトリ名から prefix にマッチするものを返す（ソート済み）。
+/// prefix が "." で始まらない限り隠しディレクトリは除外する。
+pub fn complete_subdirs(base: &Path, prefix: &str) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(base)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let visible = prefix.starts_with('.') || !name.starts_with('.');
+                    (visible && name.starts_with(prefix)).then_some(name)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+// ── Dir jump history ────────────────────────────────────────────────────
+
+const DIR_JUMP_HISTORY_CAP: usize = 200;
+
+fn dir_jump_history_path() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(".config/f5h/dir_jump_history")
+}
+
+fn load_dir_jump_history_from(path: &Path) -> Vec<String> {
+    fs::read_to_string(path)
+        .map(|s| {
+            s.lines()
+                .map(|l| l.to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_dir_jump_history_to(path: &Path, history: &[String]) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let body: String = history
+        .iter()
+        .take(DIR_JUMP_HISTORY_CAP)
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let _ = fs::write(path, body + "\n");
+}
+
+/// ディレクトリジャンプの入力履歴を読み込む（新しい順、1行1パス）
+pub fn load_dir_jump_history() -> Vec<String> {
+    load_dir_jump_history_from(&dir_jump_history_path())
+}
+
+/// ディレクトリジャンプの入力履歴を保存する（新しい順、1行1パス）
+pub fn save_dir_jump_history(history: &[String]) {
+    save_dir_jump_history_to(&dir_jump_history_path(), history);
+}
+
 // ── Shell / process ────────────────────────────────────────────────────
 
 pub fn shell_quote(s: &str) -> String {
@@ -1032,5 +1096,65 @@ mod tests {
             .unwrap();
         let err = git_push(dir.path(), "").unwrap_err().to_string();
         assert!(!err.is_empty());
+    }
+
+    // ── complete_subdirs ───────────────────────────────────────────────
+
+    #[test]
+    fn test_complete_subdirs_prefix_match_sorted() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("bravo")).unwrap();
+        fs::create_dir(dir.path().join("alpha")).unwrap();
+        fs::create_dir(dir.path().join("beta")).unwrap();
+        fs::write(dir.path().join("bfile.txt"), "").unwrap();
+        let matches = complete_subdirs(dir.path(), "b");
+        assert_eq!(matches, vec!["beta".to_string(), "bravo".to_string()]);
+    }
+
+    #[test]
+    fn test_complete_subdirs_hides_dotdirs_unless_prefix_dot() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        assert_eq!(complete_subdirs(dir.path(), ""), vec!["src".to_string()]);
+        assert_eq!(complete_subdirs(dir.path(), "."), vec![".git".to_string()]);
+    }
+
+    #[test]
+    fn test_complete_subdirs_no_match_is_empty() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        assert!(complete_subdirs(dir.path(), "zzz").is_empty());
+    }
+
+    // ── dir jump history persistence ────────────────────────────────────
+
+    #[test]
+    fn test_load_dir_jump_history_missing_file_is_empty() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("nested/dir_jump_history");
+        assert!(load_dir_jump_history_from(&path).is_empty());
+    }
+
+    #[test]
+    fn test_save_and_load_dir_jump_history_round_trip() {
+        let dir = tempdir().unwrap();
+        // 未作成の親ディレクトリも save 側で作成されることを確認
+        let path = dir.path().join("nested/dir_jump_history");
+        let entries = vec!["/tmp".to_string(), "/home/user".to_string()];
+        save_dir_jump_history_to(&path, &entries);
+        assert_eq!(load_dir_jump_history_from(&path), entries);
+    }
+
+    #[test]
+    fn test_save_dir_jump_history_caps_entries() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("dir_jump_history");
+        let entries: Vec<String> = (0..250).map(|i| format!("/dir{i}")).collect();
+        save_dir_jump_history_to(&path, &entries);
+        let loaded = load_dir_jump_history_from(&path);
+        assert_eq!(loaded.len(), 200);
+        assert_eq!(loaded[0], "/dir0");
+        assert_eq!(loaded[199], "/dir199");
     }
 }
