@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Proc mode right panel**: FD (lsof-style) and Threads panels replace the old full-screen FD view
+  - `f` / `Enter` toggles the FD panel; `T` toggles the Threads panel; panel occupies the right ~40% of the proc list area when the terminal is at least 100 columns wide
+  - `Tab` moves focus between the process list and the open panel; cursor on the unfocused side is shown in DarkGray instead of reversed video
+  - FD panel resolves `socket:[inode]` targets against `/proc/{pid}/net/{tcp,tcp6,udp,udp6,unix}` to show protocol, local/remote address, and connection state (e.g. `TCP 127.0.0.1:8080→10.0.0.2:443 EST`); manual refresh only (`r`)
+  - Threads panel lists TID / state / CPU ticks / thread name; auto-refreshes every tick, following the process list cursor
+  - Below 100 columns the panel is hidden but a `[FD]`/`[THR]` tag appears in the column header so it's clear a panel is open
+- **Directory jump (`J`) Tab completion and history**: `Tab` completes the path segment after the last `/` against matching subdirectories (single match completes + appends `/`; multiple matches cycle on repeated `Tab`, wrapping around); hidden directories only match when the typed prefix starts with `.`
+  - `Up`/`Down` recall previously-jumped-to directories, most-recent-first, shell-history style — `Up` stashes the in-progress input as a draft and walks older entries, `Down` walks back and restores the draft past the newest entry
+  - History persists to `~/.config/f5h/dir_jump_history` (newest first, capped at 200 entries)
+
 ## [0.2.1] - 2026-06-27
 
 ### Added

@@ -30,13 +30,13 @@ e:Edit  x:Run  ::Func  b:Git  Tab:Tree  s:Sort  /:Search  ~:Home  J:Jump  K:MkDi
   - FILMTN-style conflict dialog with U:if-newer / O:overwrite / C:rename / N:skip + Shift+ batch mode
   - All option dialogs support `j`/`k`/`↑`/`↓` + `Enter` for keyboard-only navigation
 - **Sort** (`s`): by name, extension, size, or date; toggle ascending/descending with repeated press
-- **Directory jump** (`J`): type any path to navigate directly; `~` expands to `$HOME`
+- **Directory jump** (`J`): type any path to navigate directly; `~` expands to `$HOME`; `Tab` completes subdirectory names (cycles multiple matches); `Up`/`Down` recall previously-jumped-to directories (persisted across restarts)
 - **Git integration** (`b` key): add, commit, fetch, push, pull (rebase), merge, switch branch, stash
   - Branch name with ahead/behind count (e.g. `main ↑2↓1`) in the path row
   - Per-file git status in the file list prefix column (M / A / ? / D)
 - **Incremental filename search** (`/`): partial match with regex support; `n`/`N` for next/prev; highlights persist after `Enter`; cleared automatically on directory change
 - **Func dialog** (`:`): command palette with filtered list, Tab completion — `:mv`, `:mkdir`, `:proc`, `:q`
-- **Process viewer** (`:proc`): top/ps-like process list with signal sending and FD inspection (see below)
+- **Process viewer** (`:proc`): top/ps-like process list with signal sending, FD inspection, and thread listing in a right-side panel (see below)
 - **F1 help overlay**: full key reference
 - File coloring from `LS_COLORS` (Linux) or `LSCOLORS` (macOS)
 - Symlink-aware navigation
@@ -155,10 +155,10 @@ Remote operations (fetch / push / pull) prompt for an SSH passphrase. Leave blan
 
 ### Process Viewer (`:proc`)
 
-Open with `:proc` in the func dialog. Shows a top/ps-like process list with a 7-row system-info header.
+Open with `:proc` in the func dialog. Shows a top/ps-like process list with a 7-row system-info header. The FD and Threads views are right-side panels (not full-screen) — they open next to the process list when the terminal is at least 100 columns wide.
 
 ```
-t:Tree  x:Signal  f/RET:FD  r:Refresh  s:Sort  q/Esc:File
+t:Tree  T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
 ╭─ Process ─── 123 ──────────────────────────── 12:34:56 ─── f5h v0.2.0 ─╮
 │ Load 0.12 0.08 0.05       │ PID:  1234  PPID:   1  TTY:pts/0            │
 │ CPU  8 cores              │  User:alice       State:Sleeping High-prio   │
@@ -167,10 +167,10 @@ t:Tree  x:Signal  f/RET:FD  r:Refresh  s:Sort  q/Esc:File
 │ Up   2d 03:12:45          │ args: cargo run --release                    │
 │                           │ Started: 2026-04-18 09:12  Elapsed: 00:05:21 │
 │                           │ CWD: /home/user/project  Threads:4  FDs:12   │
-├───────────────────────────┴────────────────────────────────────────────  ┤
-│   PID   PPID USER      %CPU  %MEM     VSZ    RSS STAT COMMAND            │
-│  1234      1 alice      2.3   1.1   45Mi   12Mi Ss   cargo               │
-╰── t:Tree  x:Signal  f/RET:FD  r:Refresh  s:Sort  q/Esc:File ───────────╯
+├───────────────────────────┴─────────────────────────────┬──────────────┤
+│   PID   PPID USER      %CPU  %MEM     VSZ    RSS│ FD:1234 TYPE   INFO │
+│  1234      1 alice      2.3   1.1   45Mi   12Mi │  3  socket TCP...   │
+╰── T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh ─┴──────────────────╯
 ```
 
 **Header panels:**
@@ -193,16 +193,18 @@ t:Tree  x:Signal  f/RET:FD  r:Refresh  s:Sort  q/Esc:File
 
 | Key | Action |
 |---|---|
-| `j` / `k` / `↑` / `↓` | Move cursor |
-| `g` / `G` | First / last entry |
-| `PageUp` / `PageDown` | Scroll page |
+| `j` / `k` / `↑` / `↓` | Move cursor (list) / scroll (focused panel) |
+| `g` / `G` | First / last entry (list) / top / bottom (focused panel) |
+| `PageUp` / `PageDown` | Scroll page (list or focused panel) |
 | `t` | Toggle process tree view |
+| `T` | Toggle Threads panel (right side) |
 | `s` | Cycle sort mode (CPU → MEM → PID → USER → CMD); same key toggles asc/desc |
 | `x` | Open signal menu for selected process |
-| `f` / `Enter` | Open FD list for selected process |
-| `r` | Refresh process list |
+| `f` / `Enter` | Toggle FD panel (right side) for selected process |
+| `Tab` | Move focus between process list and open panel |
+| `r` | Refresh — process list (list focus) or reload panel (panel focus) |
 | `F1` | Help overlay |
-| `q` / `Esc` | Return to file manager |
+| `q` / `Esc` | Panel focused → back to list; list focused with panel open → close panel; else → return to file manager |
 
 **Row colors** (CPU ≥ 50% overrides state color):
 
@@ -230,9 +232,13 @@ The cursor row applies the same color with reversed video, so the state remains 
 | `c` | SIGCONT (18) — continue |
 | `s` | SIGSTOP (20) — stop |
 
-**FD list** (`f` / `Enter`): scrollable list of open file descriptors. Columns: fd number, type tag (stdin / stdout / stderr / file / socket / pipe / anon), target path. `r` refreshes; `F1` help; `Esc`/`q` returns to process list. If `/proc/{pid}/fd` is not readable (permission denied), an error message is shown in red.
+**FD panel** (`f` / `Enter`): right-side scrollable list of open file descriptors for the selected process. Columns: fd number, type tag (stdin / stdout / stderr / file / socket / pipe / anon), target info. Socket fds are resolved against `/proc/{pid}/net/{tcp,tcp6,udp,udp6,unix}` to show `PROTO local→remote STATE` (e.g. `TCP 127.0.0.1:8080→10.0.0.2:443 EST`). Manual refresh only (`r`); pinned to the PID it was opened for. If `/proc/{pid}/fd` is not readable (permission denied), an error message is shown in red.
 
-The process list auto-refreshes every 500 ms (paused while the FD list is open). All process data is read directly from `/proc` — no `ps` subprocess is spawned. TTY is decoded from the kernel tty_nr field (`pts/N`, `ttyN`, `ttySN`).
+**Threads panel** (`T`): right-side scrollable list of `TID / state / CPU ticks / name` for the process under the list cursor. Unlike the FD panel, it auto-refreshes every tick and follows the list cursor as you move it.
+
+Both panels require a terminal at least 100 columns wide to display; below that, the panel stays open but hidden, and a `[FD]` / `[THR]` tag appears in the column header as a reminder. Press `Tab` to move focus into an open panel (`j`/`k`/`g`/`G`/PageUp/PageDown scroll it) and `Tab`/`Esc`/`q` to move focus back.
+
+The process list auto-refreshes every 500 ms. All process data is read directly from `/proc` — no `ps` subprocess is spawned. TTY is decoded from the kernel tty_nr field (`pts/N`, `ttyN`, `ttySN`).
 
 ### Copy / Move Conflict Dialog
 
