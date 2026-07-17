@@ -25,7 +25,7 @@ e:Edit  x:Run  ::Func  b:Git  Tab:Tree  s:Sort  /:Search  ~:Home  J:Jump  K:MkDi
 - Original FILMTN-style layout: volume info panel, file info panel, multi-column file list
 - Vim-style `hjkl` navigation + page scrolling
 - 1/2/3/5 column display modes (`!` `@` `#` `%`)
-- File tagging with `Space` (tag + move) and `Home` (toggle all)
+- File tagging with `Space` (tag + move) and `Home` (toggle all); tagged count shown in the status bar
 - **File operations**: copy (`c`), move (`m`), delete (`d`), chmod (`a`), mkdir (`K`)
   - FILMTN-style conflict dialog with U:if-newer / O:overwrite / C:rename / N:skip + Shift+ batch mode
   - All option dialogs support `j`/`k`/`↑`/`↓` + `Enter` for keyboard-only navigation
@@ -168,7 +168,7 @@ t:Tree  T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
 │                           │ Started: 2026-04-18 09:12  Elapsed: 00:05:21 │
 │                           │ CWD: /home/user/project  Threads:4  FDs:12   │
 ├───────────────────────────┴─────────────────────────────┬──────────────┤
-│   PID   PPID USER      %CPU  %MEM     VSZ    RSS│ FD:1234 TYPE   INFO │
+│   PID   PPID USER      %CPU  %MEM     VSZ    RSS│  FD  TYPE [PID:1234]│
 │  1234      1 alice      2.3   1.1   45Mi   12Mi │  3  socket TCP...   │
 ╰── T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh ─┴──────────────────╯
 ```
@@ -198,7 +198,7 @@ t:Tree  T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
 | `PageUp` / `PageDown` | Scroll page (list or focused panel) |
 | `t` | Toggle process tree view |
 | `T` | Toggle Threads panel (right side) |
-| `s` | Cycle sort mode (CPU → MEM → PID → USER → CMD); same key toggles asc/desc |
+| `s` | Cycle sort mode (CPU → MEM → PID → USER → CMD); same key toggles asc/desc. Threads panel focused: toggle thread sort TID ⇔ CPU time |
 | `x` | Open signal menu for selected process |
 | `f` / `Enter` | Toggle FD panel (right side) for selected process |
 | `Tab` | Move focus between process list and open panel |
@@ -232,9 +232,11 @@ The cursor row applies the same color with reversed video, so the state remains 
 | `c` | SIGCONT (18) — continue |
 | `s` | SIGSTOP (20) — stop |
 
-**FD panel** (`f` / `Enter`): right-side scrollable list of open file descriptors for the selected process. Columns: fd number, type tag (stdin / stdout / stderr / file / socket / pipe / anon), target info. Socket fds are resolved against `/proc/{pid}/net/{tcp,tcp6,udp,udp6,unix}` to show `PROTO local→remote STATE` (e.g. `TCP 127.0.0.1:8080→10.0.0.2:443 EST`). Manual refresh only (`r`); pinned to the PID it was opened for. If `/proc/{pid}/fd` is not readable (permission denied), an error message is shown in red.
+**FD panel** (`f` / `Enter`): right-side scrollable list of open file descriptors for the selected process. Columns: fd number, type tag (stdin / stdout / stderr / file / socket / pipe / anon), target info; the pinned PID is shown as `[PID:nnnn]` at the right edge of the panel header. Socket fds are resolved against `/proc/{pid}/net/{tcp,tcp6,udp,udp6,unix}` to show `PROTO local→remote STATE` (e.g. `TCP 127.0.0.1:8080→10.0.0.2:443 EST`). Manual refresh only (`r`); pinned to the PID it was opened for. If `/proc/{pid}/fd` is not readable (permission denied), an error message is shown in red.
 
-**Threads panel** (`T`): right-side scrollable list of `TID / state / CPU ticks / name` for the process under the list cursor. Unlike the FD panel, it auto-refreshes every tick and follows the list cursor as you move it.
+**Threads panel** (`T`): right-side scrollable list of `TID / state / TIME / name` for the process under the list cursor, where `TIME` is cumulative CPU time in ps/top format (`m:ss.cc` under one hour, `h:mm:ss` above). Unlike the FD panel, it auto-refreshes every tick and follows the list cursor as you move it.
+
+While the Threads panel is focused (`Tab`), the right side of the 7-row header switches to detail for the selected thread: TID, PID, position (n/m), thread name, state description, cumulative CPU time, priority, nice, and last-run CPU. Pressing `s` toggles the sort order between TID ascending and CPU-time descending — the active order is shown as `[TID▲]` / `[TIME▼]` in the panel header, and the selected thread is kept selected across sorts and refreshes.
 
 Both panels require a terminal at least 100 columns wide to display; below that, the panel stays open but hidden, and a `[FD]` / `[THR]` tag appears in the column header as a reminder. Press `Tab` to move focus into an open panel (`j`/`k`/`g`/`G`/PageUp/PageDown scroll it) and `Tab`/`Esc`/`q` to move focus back.
 

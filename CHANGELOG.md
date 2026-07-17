@@ -12,11 +12,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `f` / `Enter` toggles the FD panel; `T` toggles the Threads panel; panel occupies the right ~40% of the proc list area when the terminal is at least 100 columns wide
   - `Tab` moves focus between the process list and the open panel; cursor on the unfocused side is shown in DarkGray instead of reversed video
   - FD panel resolves `socket:[inode]` targets against `/proc/{pid}/net/{tcp,tcp6,udp,udp6,unix}` to show protocol, local/remote address, and connection state (e.g. `TCP 127.0.0.1:8080→10.0.0.2:443 EST`); manual refresh only (`r`)
-  - Threads panel lists TID / state / CPU ticks / thread name; auto-refreshes every tick, following the process list cursor
+  - Threads panel lists TID / state / cumulative CPU time / thread name; auto-refreshes every tick, following the process list cursor
   - Below 100 columns the panel is hidden but a `[FD]`/`[THR]` tag appears in the column header so it's clear a panel is open
+- **Tagged file count in the status bar**: when one or more files are tagged with `Space`, the bottom border shows `タグ:N個` / `Tagged:N` next to `F1:ヘルプ` so multi-select state is always visible
+- **Threads panel: TIME column** (ps/top style): raw CPU tick count replaced with formatted cumulative CPU time — `m:ss.cc` under one hour, `h:mm:ss` above (matches `top -H`)
+- **Threads panel: thread sort toggle** (`s` while the panel is focused): switches between TID ascending and CPU-time descending; the active order is shown as `[TID▲]` / `[TIME▼]` at the right edge of the panel header, and the selected thread is preserved across sorts and auto-refreshes (tracked by TID)
+- **Threads panel: selected-thread detail in header**: while the panel has focus, the right side of the 7-row header switches to detail for the selected thread — TID / PID / position (n/m), thread name, state description, cumulative CPU time, priority, nice, and last-run CPU
 - **Directory jump (`J`) Tab completion and history**: `Tab` completes the path segment after the last `/` against matching subdirectories (single match completes + appends `/`; multiple matches cycle on repeated `Tab`, wrapping around); hidden directories only match when the typed prefix starts with `.`
   - `Up`/`Down` recall previously-jumped-to directories, most-recent-first, shell-history style — `Up` stashes the in-progress input as a draft and walks older entries, `Down` walks back and restores the draft past the newest entry
   - History persists to `~/.config/f5h/dir_jump_history` (newest first, capped at 200 entries)
+
+### Changed
+
+- **Threads panel header**: the truncated `PID:123` label is gone (the PID is already shown in the 7-row header above); the header is now a properly aligned column header `TID ST TIME NAME` matching the data rows
+- **FD panel header**: the truncated `FD:1~` PID display replaced with an untruncated right-aligned `[PID:nnnn]` tag (the panel stays pinned to that PID)
+- **Thread cursor tracking**: the Threads panel cursor now tracks the selected thread by TID across auto-refreshes (previously the cursor index was only clamped, so the selection could silently move to a different thread)
+
+### Fixed
+
+- Proc mode header: a long process-state description (e.g. `スリープ マルチスレッド フォアグラウンド`) could overwrite the right border `│` on the first header row — the available-width calculation omitted the leading ` PID:` label width
 
 ## [0.2.1] - 2026-06-27
 
