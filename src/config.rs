@@ -116,6 +116,7 @@ pub struct Labels {
     pub atime: &'static str,
     pub f1_help: &'static str,
     pub page_unit: &'static str,
+    pub tag_lbl: &'static str,
 }
 
 pub static LABELS_JA: Labels = Labels {
@@ -139,6 +140,7 @@ pub static LABELS_JA: Labels = Labels {
     atime: "  参照: ",
     f1_help: "F1:ヘルプ",
     page_unit: "頁",
+    tag_lbl: "タグ:",
 };
 
 pub static LABELS_EN: Labels = Labels {
@@ -162,6 +164,7 @@ pub static LABELS_EN: Labels = Labels {
     atime: "  Acc: ",
     f1_help: "F1:HELP",
     page_unit: "Page",
+    tag_lbl: "Tagged:",
 };
 
 pub fn load_config() -> Config {

@@ -257,9 +257,15 @@ pub fn ui(frame: &mut Frame, app: &App) {
         SortMode::Size => format!(" [S{}]", if app.sort_asc { "▲" } else { "▼" }),
         SortMode::Date => format!(" [T{}]", if app.sort_asc { "▲" } else { "▼" }),
     };
+    let tag_count = app.tagged.iter().filter(|&&t| t).count();
+    let tag_indicator = if tag_count > 0 {
+        format!(" {}{}{}", app.labels.tag_lbl, tag_count, app.labels.count_unit)
+    } else {
+        String::new()
+    };
     let status_text = format!(
-        "{}{}  {:>3}/{:<3} {}",
-        app.labels.f1_help, sort_indicator, page, total, app.labels.page_unit
+        "{}{}{}  {:>3}/{:<3} {}",
+        app.labels.f1_help, sort_indicator, tag_indicator, page, total, app.labels.page_unit
     );
     let st_w = sw(&status_text);
     let rev = Style::default().add_modifier(Modifier::REVERSED);
