@@ -109,7 +109,7 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
         let tty_s  = det.tty.clone();
         let user_s = padr(trunc(&det.user, 10).as_str(), 11);
         // 状態を日本語/英語説明で表示（残りスペースに収める）
-        let fixed_w = 6 + sw(ppid_lbl) + 6 + sw(tty_lbl) + 7 + sw(user_lbl) + 11 + sw(stat_lbl);
+        let fixed_w = sw(" PID:") + 6 + sw(ppid_lbl) + 6 + sw(tty_lbl) + 7 + sw(user_lbl) + 11 + sw(stat_lbl);
         let stat_avail = rw.saturating_sub(fixed_w).max(4);
         let stat_desc = if app.lang_en { stat_to_en(&det.stat) } else { stat_to_ja(&det.stat) };
         let stat_s = trunc(&stat_desc, stat_avail);
@@ -220,6 +220,11 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
         rx = kv!(rx, iy + 5, thr_lbl, &thr_s, white);
         rx = kv!(rx, iy + 5, fd_lbl, &fd_s, white);
         fill_r!(rx, iy + 5);
+    }
+
+    // ── スレッドパネルフォーカス中は右ヘッダーを選択スレッドの詳細に差し替え ──
+    if app.right_panel == RightPanel::Threads && app.right_panel_focus {
+        render_thread_detail_header(buf, sx1, iy, rw, app);
     }
 
     // ── セパレータ (info_bot_y = my + HEADER_ROWS) ────────────────────────
@@ -420,11 +425,13 @@ fn render_fd_panel(
     let rev   = Style::default().add_modifier(Modifier::REVERSED);
     let red   = Style::default().fg(Color::Red);
 
-    // ヘッダー行
-    let pid_s = format!("FD:{}", app.fd_pid);
-    let type_hdr = if app.lang_en { "TYPE  " } else { "種別  " };
-    let hdr = format!(" {:<5} {} INFO", padr(&pid_s, 5), type_hdr);
+    // ヘッダー行: データ行と桁を揃えた列ヘッダー + 右端に対象 PID（開いた時点で固定）
+    let type_hdr = if app.lang_en { "TYPE" } else { "種別" };
+    let hdr = format!(" {:>3}  {} INFO", "FD", padr(type_hdr, 4));
     blit(buf, x, hdr_y, &padr(&hdr, w), w, lc);
+    let pid_ind = format!("[PID:{}]", app.fd_pid);
+    let pi_x = x + w.saturating_sub(sw(&pid_ind) + 1) as u16;
+    blit(buf, pi_x, hdr_y, &pid_ind, sw(&pid_ind), app.ui_colors.title);
 
     // コンテンツ
     let n = app.fd_entries.len();
@@ -502,13 +509,18 @@ fn render_thread_panel(
     app: &App,
 ) {
     use crate::proc::ThreadEntry;
-    let lc  = app.ui_colors.label;
+    let lc     = app.ui_colors.label;
+    let yellow = app.ui_colors.title;
     let red = Style::default().fg(Color::Red);
+    let tck = crate::proc::clk_tck();
 
-    // ヘッダー行
-    let pid_s = format!("PID:{}", app.thread_pid);
-    let hdr = format!(" {:<7} ST TICKS  NAME", padr(&pid_s, 7));
+    // ヘッダー行: データ行と桁を揃えた列ヘッダー + 右端にソートインジケーター
+    // (PID は 7 行ヘッダーの PID: 欄に表示済みのためここでは省略)
+    let hdr = format!(" {:>6} {:<2} {:>8}  NAME", "TID", "ST", "TIME");
     blit(buf, x, hdr_y, &padr(&hdr, w), w, lc);
+    let sort_ind = if app.thread_sort_cpu { "[TIME▼]" } else { "[TID▲]" };
+    let si_x = x + w.saturating_sub(sw(sort_ind) + 1) as u16;
+    blit(buf, si_x, hdr_y, sort_ind, sw(sort_ind), yellow);
 
     // コンテンツ
     let n = app.thread_entries.len();
@@ -550,11 +562,11 @@ fn render_thread_panel(
                 _   => Style::default().fg(Color::White),
             };
             let style = if is_cur { base_style.add_modifier(Modifier::REVERSED) } else { base_style };
-            let name_avail = w.saturating_sub(22);
+            let name_avail = w.saturating_sub(21);
             let line = format!(
-                " {:>6} {}  {:>8}  {}",
+                " {:>6} {:<2} {:>8}  {}",
                 e.tid, e.state,
-                e.cpu_ticks,
+                crate::proc::fmt_cpu_time(e.cpu_ticks, tck),
                 trunc(&e.name, name_avail),
             );
             blit(buf, x, screen_y, &padr(&line, w), w, style);
@@ -562,6 +574,65 @@ fn render_thread_panel(
     }
 }
 
+
+/// スレッドパネルにフォーカス中、7 行ヘッダーの右側を選択スレッドの詳細表示に差し替える
+fn render_thread_detail_header(buf: &mut Buffer, sx1: u16, iy: u16, rw: usize, app: &App) {
+    let lc     = app.ui_colors.label;
+    let yellow = app.ui_colors.title;
+    let white  = Style::default().fg(Color::White);
+    let rx0 = sx1 + 1;
+
+    // 右側6行をクリアしてから描き直す
+    for row in 0..6u16 {
+        blit(buf, rx0, iy + row, &" ".repeat(rw), rw, Style::default());
+    }
+    let Some(t) = app.thread_entries.get(app.thread_cursor) else { return };
+    let en = app.lang_en;
+    let tck = crate::proc::clk_tck();
+
+    // ラベル+値を並べて新しい x を返す（右端 rw を超える分は切り詰め）
+    macro_rules! kv {
+        ($x:expr, $y:expr, $lbl:expr, $val:expr, $vc:expr) => {{
+            let x0: u16 = $x;
+            let avail = (rx0 as usize + rw).saturating_sub(x0 as usize);
+            let lbl_s = trunc($lbl, avail);
+            blit(buf, x0, $y, &lbl_s, sw(&lbl_s), lc);
+            let x1 = x0 + sw(&lbl_s) as u16;
+            let avail = (rx0 as usize + rw).saturating_sub(x1 as usize);
+            let val_s = trunc($val, avail);
+            blit(buf, x1, $y, &val_s, sw(&val_s), $vc);
+            x1 + sw(&val_s) as u16
+        }};
+    }
+
+    // iy+0: TID / PID / 何番目のスレッドか
+    let pos_s = format!("{}/{}", app.thread_cursor + 1, app.thread_entries.len());
+    let mut rx = rx0;
+    rx = kv!(rx, iy, " TID:", &format!("{}", t.tid), white);
+    rx = kv!(rx, iy, "  PID:", &format!("{}", app.thread_pid), white);
+    let _ = kv!(rx, iy, if en { "  Thread:" } else { "  スレッド:" }, &pos_s, white);
+
+    // iy+1: スレッド名
+    let _ = kv!(rx0, iy + 1, if en { " Name: " } else { " 名前: " }, &t.name, yellow);
+
+    // iy+2: 状態の説明
+    let st = t.state.to_string();
+    let desc = if en { stat_to_en(&st) } else { stat_to_ja(&st) };
+    let _ = kv!(rx0, iy + 2, if en { " State: " } else { " 状態: " }, &desc, white);
+
+    // iy+3: 累積CPU時間
+    let _ = kv!(
+        rx0, iy + 3,
+        if en { " CPU Time: " } else { " CPU時間: " },
+        &crate::proc::fmt_cpu_time(t.cpu_ticks, tck), white
+    );
+
+    // iy+4: 優先度 / nice / 最後に実行された CPU
+    let mut rx = rx0;
+    rx = kv!(rx, iy + 4, if en { " Prio:" } else { " 優先度:" }, &format!("{}", t.priority), white);
+    rx = kv!(rx, iy + 4, "  nice:", &format!("{}", t.nice), white);
+    let _ = kv!(rx, iy + 4, if en { "  Last CPU:" } else { "  最終CPU:" }, &format!("{}", t.processor), white);
+}
 
 /// プロセス状態に応じたベーススタイル（カーソル時は REVERSED を追加して使う）
 fn proc_entry_style(e: &ProcEntry) -> Style {
@@ -659,6 +730,7 @@ pub(super) fn render_proc_help_overlay(frame: &mut Frame, app: &App) {
         ("", "── パネル操作（Tab で移動後）──", "── Panel (after Tab) ──"),
         ("j/k",       "上/下にスクロール",  "Scroll up/down"),
         ("r",         "パネル更新",         "Reload panel"),
+        ("s",         "スレッドソート切替 TID⇔CPU時間", "Sort threads TID/CPU"),
         ("Tab/Esc/q", "プロセスリストへ戻る", "Back to proc list"),
         ("", "── シグナルメニュー ──", "── Signal Menu ──"),
         ("h",         "SIGHUP (1)  再起動/リロード", "SIGHUP (1)  reload"),

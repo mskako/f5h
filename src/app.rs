@@ -246,6 +246,7 @@ pub struct App {
     pub thread_cursor: usize,
     pub thread_offset: usize,
     pub thread_pid: u32,
+    pub thread_sort_cpu: bool, // true: CPU時間降順 / false: TID昇順
     pub fd_pid: u32,
     pub fd_proc_name: String,
     pub fd_entries: Vec<crate::proc::FdEntry>,
@@ -377,6 +378,7 @@ impl App {
             thread_cursor: 0,
             thread_offset: 0,
             thread_pid: 0,
+            thread_sort_cpu: false,
             fd_pid: 0,
             fd_proc_name: String::new(),
             fd_entries: Vec::new(),
@@ -413,6 +415,55 @@ impl App {
         };
         let matches = complete_subdirs(&base, &prefix);
         (dir_part, matches)
+    }
+
+    /// スレッド一覧を取得し直す。reset_cursor=false のときは選択中の TID を維持する
+    pub fn reload_threads(&mut self, pid: u32, reset_cursor: bool) {
+        let keep_tid = if reset_cursor {
+            None
+        } else {
+            self.thread_entries.get(self.thread_cursor).map(|t| t.tid)
+        };
+        self.thread_pid = pid;
+        match crate::proc::get_thread_list(pid) {
+            Ok(mut list) => {
+                Self::sort_thread_entries(&mut list, self.thread_sort_cpu);
+                self.thread_entries = list;
+                self.thread_error = None;
+            }
+            Err(e) => {
+                self.thread_entries.clear();
+                self.thread_error = Some(e);
+            }
+        }
+        if reset_cursor {
+            self.thread_cursor = 0;
+            self.thread_offset = 0;
+        } else {
+            self.thread_cursor = keep_tid
+                .and_then(|tid| self.thread_entries.iter().position(|t| t.tid == tid))
+                .unwrap_or_else(|| {
+                    self.thread_cursor.min(self.thread_entries.len().saturating_sub(1))
+                });
+        }
+    }
+
+    /// スレッド一覧のソート切替（TID昇順 ⇔ CPU時間降順）。選択中の TID を維持する
+    pub fn toggle_thread_sort(&mut self) {
+        self.thread_sort_cpu = !self.thread_sort_cpu;
+        let keep_tid = self.thread_entries.get(self.thread_cursor).map(|t| t.tid);
+        Self::sort_thread_entries(&mut self.thread_entries, self.thread_sort_cpu);
+        self.thread_cursor = keep_tid
+            .and_then(|tid| self.thread_entries.iter().position(|t| t.tid == tid))
+            .unwrap_or(0);
+    }
+
+    fn sort_thread_entries(entries: &mut [crate::proc::ThreadEntry], by_cpu: bool) {
+        if by_cpu {
+            entries.sort_by(|a, b| b.cpu_ticks.cmp(&a.cpu_ticks).then(a.tid.cmp(&b.tid)));
+        } else {
+            entries.sort_by_key(|t| t.tid);
+        }
     }
 
     pub fn load_entries(&mut self) -> Result<()> {

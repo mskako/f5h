@@ -76,6 +76,7 @@ fn make_test_app(dir: PathBuf) -> App {
         thread_cursor: 0,
         thread_offset: 0,
         thread_pid: 0,
+        thread_sort_cpu: false,
         fd_pid: 0,
         fd_proc_name: String::new(),
         fd_entries: Vec::new(),
@@ -1190,4 +1191,51 @@ fn test_dir_jump_candidates_no_match_is_empty() {
     let app = make_test_app(dir.path().to_path_buf());
     let (_, matches) = app.dir_jump_candidates("nope");
     assert!(matches.is_empty());
+}
+
+// ── スレッドパネルのソート ─────────────────────────────────────────────
+
+fn thread(tid: u32, cpu_ticks: u64) -> crate::proc::ThreadEntry {
+    crate::proc::ThreadEntry {
+        tid,
+        name: format!("t{}", tid),
+        state: 'S',
+        cpu_ticks,
+        priority: 20,
+        nice: 0,
+        processor: 0,
+    }
+}
+
+#[test]
+fn test_toggle_thread_sort_cpu_desc_keeps_selected_tid() {
+    let dir = tempdir().unwrap();
+    let mut app = make_test_app(dir.path().to_path_buf());
+    app.thread_entries = vec![thread(1, 10), thread(2, 99), thread(3, 50)];
+    app.thread_cursor = 0; // tid 1 を選択
+
+    app.toggle_thread_sort();
+    assert!(app.thread_sort_cpu);
+    let tids: Vec<u32> = app.thread_entries.iter().map(|t| t.tid).collect();
+    assert_eq!(tids, vec![2, 3, 1]); // CPU時間降順
+    assert_eq!(app.thread_entries[app.thread_cursor].tid, 1); // 選択TID維持
+
+    app.toggle_thread_sort();
+    assert!(!app.thread_sort_cpu);
+    let tids: Vec<u32> = app.thread_entries.iter().map(|t| t.tid).collect();
+    assert_eq!(tids, vec![1, 2, 3]); // TID昇順に戻る
+    assert_eq!(app.thread_entries[app.thread_cursor].tid, 1);
+}
+
+#[test]
+fn test_toggle_thread_sort_cpu_tie_breaks_by_tid() {
+    let dir = tempdir().unwrap();
+    let mut app = make_test_app(dir.path().to_path_buf());
+    app.thread_entries = vec![thread(5, 10), thread(3, 10), thread(4, 20)];
+    app.thread_cursor = 2; // tid 4 を選択
+
+    app.toggle_thread_sort();
+    let tids: Vec<u32> = app.thread_entries.iter().map(|t| t.tid).collect();
+    assert_eq!(tids, vec![4, 3, 5]); // 同ティックは TID 昇順
+    assert_eq!(app.thread_entries[app.thread_cursor].tid, 4);
 }

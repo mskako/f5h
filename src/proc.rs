@@ -207,6 +207,9 @@ pub struct ThreadEntry {
     pub name: String,
     pub state: char,
     pub cpu_ticks: u64, // utime + stime
+    pub priority: i64,
+    pub nice: i32,
+    pub processor: i32, // 最後に実行された CPU 番号
 }
 
 /// シグナル一覧: (signal番号, 直接入力キー, 名前表示, 説明)
@@ -451,6 +454,9 @@ pub fn get_thread_list(pid: u32) -> Result<Vec<ThreadEntry>, String> {
             name,
             state: sf.state,
             cpu_ticks: sf.utime + sf.stime,
+            priority: sf.priority,
+            nice: sf.nice,
+            processor: sf.processor,
         });
     }
     entries.sort_by_key(|e| e.tid);
@@ -478,10 +484,27 @@ fn classify_fd(fd: u32, target: &str) -> FdType {
 
 // ── Process list ───────────────────────────────────────────────────────
 
+/// クロックティック数/秒（_SC_CLK_TCK）。取得失敗時は 100
+pub fn clk_tck() -> f64 {
+    let v = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+    if v <= 0.0 { 100.0 } else { v }
+}
+
+/// 累積CPU時間を top -H 風に整形: 1時間未満は m:ss.cc、以上は h:mm:ss
+pub fn fmt_cpu_time(ticks: u64, tck: f64) -> String {
+    let secs = ticks as f64 / tck;
+    if secs < 3600.0 {
+        let m = (secs / 60.0) as u64;
+        format!("{}:{:05.2}", m, secs - m as f64 * 60.0)
+    } else {
+        let t = secs as u64;
+        format!("{}:{:02}:{:02}", t / 3600, (t % 3600) / 60, t % 60)
+    }
+}
+
 pub fn get_proc_list() -> Vec<ProcEntry> {
     let mem_total_kb = read_mem_total_kb();
-    let clk_tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-    let clk_tck = if clk_tck <= 0.0 { 100.0 } else { clk_tck };
+    let clk_tck = clk_tck();
     let uptime: f64 = std::fs::read_to_string("/proc/uptime")
         .ok()
         .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse().ok()))
@@ -536,9 +559,11 @@ struct ParsedStat {
     tpgid: i32,
     utime: u64,
     stime: u64,
+    priority: i64,
     nice: i32,
     num_threads: u32,
     starttime: u64,
+    processor: i32,
 }
 
 fn parse_stat_line(s: &str) -> ParsedStat {
@@ -552,7 +577,8 @@ fn parse_stat_line(s: &str) -> ParsedStat {
     let after = if comm_end + 1 < s.len() { &s[comm_end + 1..] } else { "" };
     let f: Vec<&str> = after.split_whitespace().collect();
     // after ')': state(0) ppid(1) pgrp(2) session(3) tty_nr(4) tpgid(5) flags(6)
-    //            ... utime(11) stime(12) ... priority(15) nice(16) num_threads(17) ... starttime(19)
+    //            ... utime(11) stime(12) ... priority(15) nice(16) num_threads(17)
+    //            ... starttime(19) ... processor(36)
     ParsedStat {
         comm,
         state:       f.first().and_then(|s| s.chars().next()).unwrap_or('?'),
@@ -562,9 +588,11 @@ fn parse_stat_line(s: &str) -> ParsedStat {
         tpgid:       f.get(5).and_then(|s| s.parse().ok()).unwrap_or(-1),
         utime:       f.get(11).and_then(|s| s.parse().ok()).unwrap_or(0),
         stime:       f.get(12).and_then(|s| s.parse().ok()).unwrap_or(0),
+        priority:    f.get(15).and_then(|s| s.parse().ok()).unwrap_or(0),
         nice:        f.get(16).and_then(|s| s.parse().ok()).unwrap_or(0),
         num_threads: f.get(17).and_then(|s| s.parse().ok()).unwrap_or(1),
         starttime:   f.get(19).and_then(|s| s.parse().ok()).unwrap_or(0),
+        processor:   f.get(36).and_then(|s| s.parse().ok()).unwrap_or(0),
     }
 }
 
@@ -1032,6 +1060,21 @@ mod tests {
     }
 
     #[test]
+    fn test_fmt_cpu_time_under_hour() {
+        assert_eq!(fmt_cpu_time(0, 100.0), "0:00.00");
+        assert_eq!(fmt_cpu_time(123, 100.0), "0:01.23");
+        assert_eq!(fmt_cpu_time(60 * 100, 100.0), "1:00.00");
+        assert_eq!(fmt_cpu_time(359_999, 100.0), "59:59.99");
+    }
+
+    #[test]
+    fn test_fmt_cpu_time_over_hour() {
+        assert_eq!(fmt_cpu_time(3600 * 100, 100.0), "1:00:00");
+        assert_eq!(fmt_cpu_time((3600 + 62) * 100, 100.0), "1:01:02");
+        assert_eq!(fmt_cpu_time(100_000 * 100, 100.0), "27:46:40");
+    }
+
+    #[test]
     fn test_proc_sort_mode_label() {
         assert_eq!(ProcSortMode::Cpu.label(), "CPU");
         assert_eq!(ProcSortMode::Mem.label(), "MEM");
@@ -1180,9 +1223,24 @@ mod tests {
         assert_eq!(sf.tpgid, 100);
         assert_eq!(sf.utime, 50);
         assert_eq!(sf.stime, 30);
+        assert_eq!(sf.priority, 20);
         assert_eq!(sf.nice, 0);
         assert_eq!(sf.num_threads, 3);
         assert_eq!(sf.starttime, 999);
+        assert_eq!(sf.processor, 0); // フィールド不足時はデフォルト 0
+    }
+
+    #[test]
+    fn test_parse_stat_line_processor_field() {
+        // processor は ')' 以降の 37 番目（index 36）
+        let mut fields = vec!["S"; 37];
+        let nums: Vec<String> = (0..37).map(|i| format!("{}", i)).collect();
+        for (i, f) in fields.iter_mut().enumerate().skip(1) {
+            *f = &nums[i];
+        }
+        let line = format!("1 (x) {}", fields.join(" "));
+        let sf = parse_stat_line(&line);
+        assert_eq!(sf.processor, 36);
     }
 
     #[test]
@@ -1199,7 +1257,8 @@ mod tests {
         let sf = ParsedStat {
             comm: "x".to_string(), state: 'S', ppid: 0,
             pgrp: 100, session: 100, tpgid: 100,
-            utime: 0, stime: 0, nice: -5, num_threads: 2, starttime: 0,
+            utime: 0, stime: 0, priority: 15, nice: -5, num_threads: 2,
+            starttime: 0, processor: 0,
         };
         assert_eq!(build_stat_string(&sf, 100), "S<sl+");
     }
@@ -1209,7 +1268,8 @@ mod tests {
         let sf = ParsedStat {
             comm: "x".to_string(), state: 'S', ppid: 0,
             pgrp: 100, session: 200, tpgid: -1,
-            utime: 0, stime: 0, nice: 5, num_threads: 1, starttime: 0,
+            utime: 0, stime: 0, priority: 20, nice: 5, num_threads: 1,
+            starttime: 0, processor: 0,
         };
         assert_eq!(build_stat_string(&sf, 999), "SN");
     }

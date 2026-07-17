@@ -113,12 +113,7 @@ fn main() -> Result<()> {
                 if app.right_panel == proc::RightPanel::Threads {
                     let pid = app.proc_detail.pid;
                     if pid > 0 {
-                        app.thread_pid = pid;
-                        match proc::get_thread_list(pid) {
-                            Ok(list) => { app.thread_entries = list; app.thread_error = None; }
-                            Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
-                        }
-                        app.thread_cursor = app.thread_cursor.min(app.thread_entries.len().saturating_sub(1));
+                        app.reload_threads(pid, false);
                     }
                 }
             }
@@ -229,14 +224,15 @@ fn main() -> Result<()> {
                                     app.fd_cursor = app.fd_cursor.min(app.fd_entries.len().saturating_sub(1));
                                 }
                                 proc::RightPanel::Threads => {
-                                    let pid = app.thread_pid;
-                                    match proc::get_thread_list(pid) {
-                                        Ok(list) => { app.thread_entries = list; app.thread_error = None; }
-                                        Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
-                                    }
-                                    app.thread_cursor = app.thread_cursor.min(app.thread_entries.len().saturating_sub(1));
+                                    app.reload_threads(app.thread_pid, false);
                                 }
                                 proc::RightPanel::None => {}
+                            }
+                        }
+                        (KeyCode::Char('s'), KeyModifiers::NONE) => {
+                            // スレッドパネルのソート切替（TID昇順 ⇔ CPU時間降順）
+                            if app.right_panel == proc::RightPanel::Threads {
+                                app.toggle_thread_sort();
                             }
                         }
                         (KeyCode::F(1), KeyModifiers::NONE) => {
@@ -335,12 +331,7 @@ fn main() -> Result<()> {
                     (KeyCode::Char('r'), KeyModifiers::NONE) => {
                         refresh_procs!(app);
                         if app.right_panel == proc::RightPanel::Threads {
-                            let pid = app.thread_pid;
-                            match proc::get_thread_list(pid) {
-                                Ok(list) => { app.thread_entries = list; app.thread_error = None; }
-                                Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
-                            }
-                            app.thread_cursor = app.thread_cursor.min(app.thread_entries.len().saturating_sub(1));
+                            app.reload_threads(app.thread_pid, false);
                         }
                     }
                     (KeyCode::Char('t'), KeyModifiers::NONE) => {
@@ -422,13 +413,7 @@ fn main() -> Result<()> {
                                 app.proc_entries.get(app.proc_cursor).map(|e| e.pid).unwrap_or(0)
                             };
                             if pid > 0 {
-                                app.thread_pid = pid;
-                                match proc::get_thread_list(pid) {
-                                    Ok(list) => { app.thread_entries = list; app.thread_error = None; }
-                                    Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
-                                }
-                                app.thread_cursor = 0;
-                                app.thread_offset = 0;
+                                app.reload_threads(pid, true);
                                 app.right_panel = proc::RightPanel::Threads;
                                 app.right_panel_focus = false;
                             }
@@ -473,13 +458,7 @@ fn main() -> Result<()> {
                         app.proc_detail = proc::get_proc_detail(pid, &app.proc_entries);
                         // スレッドパネルは左カーソルの PID を追従
                         if app.right_panel == proc::RightPanel::Threads {
-                            app.thread_pid = pid;
-                            match proc::get_thread_list(pid) {
-                                Ok(list) => { app.thread_entries = list; app.thread_error = None; }
-                                Err(e)   => { app.thread_entries.clear(); app.thread_error = Some(e); }
-                            }
-                            app.thread_cursor = 0;
-                            app.thread_offset = 0;
+                            app.reload_threads(pid, true);
                         }
                     }
                 }

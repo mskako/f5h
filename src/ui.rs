@@ -322,22 +322,16 @@ fn render_menu(frame: &mut Frame, area: Rect, app: &App) {
 
     use crate::proc::RightPanel;
     let spans: Vec<Span> = if app.proc_mode && app.right_panel_focus {
-        // 右パネルフォーカス中
-        static PANEL_MENU: &[(&str, &str)] = &[
-            ("j/k", "スクロール "),
-            ("g/G", "先頭/末尾 "),
-            ("Tab/Esc", "戻る "),
-            ("r", "更新 "),
-            ("q", "戻る "),
-        ];
-        static PANEL_MENU_EN: &[(&str, &str)] = &[
-            ("j/k", "Scroll "),
-            ("g/G", "Top/Bot "),
-            ("Tab/Esc", "Back "),
-            ("r", "Reload "),
-            ("q", "Back "),
-        ];
-        let items = if app.lang_en { PANEL_MENU_EN } else { PANEL_MENU };
+        // 右パネルフォーカス中（スレッドパネルのみ s:ソート あり）
+        let mut items: Vec<(&str, &str)> = if app.lang_en {
+            vec![("j/k", "Scroll "), ("g/G", "Top/Bot "), ("Tab/Esc", "Back "), ("r", "Reload ")]
+        } else {
+            vec![("j/k", "スクロール "), ("g/G", "先頭/末尾 "), ("Tab/Esc", "戻る "), ("r", "更新 ")]
+        };
+        if app.right_panel == RightPanel::Threads {
+            items.push(("s", if app.lang_en { "Sort " } else { "ソート " }));
+        }
+        items.push(("q", if app.lang_en { "Back " } else { "戻る " }));
         items.iter().flat_map(|(k, v)| {
             vec![Span::styled(*k, key_style), Span::styled(format!(":{} ", v), text_style)]
         }).collect()
