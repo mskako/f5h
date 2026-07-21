@@ -104,7 +104,7 @@ All bindings (except arrow keys) are remappable in `config.toml`.
 | `n` | Jump to next match |
 | `N` | Jump to previous match |
 
-Type to search (partial match, case-insensitive, regex supported). `Enter` confirms and keeps highlights active. `Esc` cancels and returns to the original position. After confirming, `n`/`N` continue navigating matches. `Esc` in normal mode clears the highlights. Navigating to a different directory clears the search automatically.
+Type to search (partial match, case-insensitive, regex supported). `Enter` confirms and keeps highlights active. `Esc` cancels and returns to the original position. After confirming, `n`/`N` continue navigating matches, and the status bar shows the active pattern and match position (e.g. ` /main 2/5`). `Esc` in normal mode clears the highlights. Navigating to a different directory clears the search automatically. Matched rows are highlighted white reversed-video (the cursor row keeps its usual ls-color reversed-video highlight so it stays distinguishable).
 
 ### Sort Dialog (`s`)
 

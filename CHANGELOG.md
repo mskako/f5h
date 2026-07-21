@@ -21,12 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Directory jump (`J`) Tab completion and history**: `Tab` completes the path segment after the last `/` against matching subdirectories (single match completes + appends `/`; multiple matches cycle on repeated `Tab`, wrapping around); hidden directories only match when the typed prefix starts with `.`
   - `Up`/`Down` recall previously-jumped-to directories, most-recent-first, shell-history style — `Up` stashes the in-progress input as a draft and walks older entries, `Down` walks back and restores the draft past the newest entry
   - History persists to `~/.config/f5h/dir_jump_history` (newest first, capped at 200 entries)
+- **Search status bar indicator**: after confirming a search (`Enter`), the bottom status bar shows the active pattern and match position, e.g. ` /main 2/5` (pattern truncated to 20 columns; position omitted when there are no matches)
 
 ### Changed
 
 - **Threads panel header**: the truncated `PID:123` label is gone (the PID is already shown in the 7-row header above); the header is now a properly aligned column header `TID ST TIME NAME` matching the data rows
 - **FD panel header**: the truncated `FD:1~` PID display replaced with an untruncated right-aligned `[PID:nnnn]` tag (the panel stays pinned to that PID)
 - **Thread cursor tracking**: the Threads panel cursor now tracks the selected thread by TID across auto-refreshes (previously the cursor index was only clamped, so the selection could silently move to a different thread)
+- **Search match highlight**: matched rows now use white reversed-video instead of light-green underline, for better legibility against `LS_COLORS` file coloring
 
 ### Fixed
 
