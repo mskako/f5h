@@ -263,9 +263,22 @@ pub fn ui(frame: &mut Frame, app: &App) {
     } else {
         String::new()
     };
+    // 確定済み検索（n/N 移動中）: パターンとマッチ位置を表示
+    let search_indicator = match app.search.as_ref().filter(|s| s.confirmed) {
+        Some(s) => {
+            let pat: String = s.input.iter().collect();
+            if s.matches.is_empty() {
+                format!(" /{}", trunc(&pat, 20))
+            } else {
+                format!(" /{} {}/{}", trunc(&pat, 20), s.match_idx + 1, s.matches.len())
+            }
+        }
+        None => String::new(),
+    };
     let status_text = format!(
-        "{}{}{}  {:>3}/{:<3} {}",
-        app.labels.f1_help, sort_indicator, tag_indicator, page, total, app.labels.page_unit
+        "{}{}{}{}  {:>3}/{:<3} {}",
+        app.labels.f1_help, sort_indicator, tag_indicator, search_indicator, page, total,
+        app.labels.page_unit
     );
     let st_w = sw(&status_text);
     let rev = Style::default().add_modifier(Modifier::REVERSED);
@@ -880,8 +893,8 @@ fn render_file_list(frame: &mut Frame, area: Rect, app: &App, lh: usize) {
             let file_style = if is_cur {
                 base_style.add_modifier(Modifier::REVERSED)
             } else if is_match {
-                // 検索マッチ: 黄緑でアンダーライン
-                Style::default().fg(Color::LightGreen).add_modifier(Modifier::UNDERLINED)
+                // 検索マッチ: 白反転
+                Style::default().fg(Color::White).add_modifier(Modifier::REVERSED)
             } else if is_tagged {
                 Style::default().fg(Color::Yellow)
             } else {
