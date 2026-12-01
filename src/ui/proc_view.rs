@@ -59,6 +59,10 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
     let lw  = LEFT_W;         // 左パネル幅（ボーダー内側）
     let rw  = iw - lw - 1;    // 右パネル幅
     let sx1 = mx + 1 + lw as u16;  // 仕切り縦線 x
+    // 上枠の罫線部分に仕切りが当たる場合は ┬ で接続（タイトル文字には重ねない）
+    if buf[(sx1, my)].symbol() == "─" {
+        blit_ch(buf, sx1, my, '┬', cyan);
+    }
 
     let ix = mx + 1;
     let iy = my + 1;
@@ -246,6 +250,9 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
     } else {
         (iw, 0, 0)
     };
+    if panel_visible {
+        blit_ch(buf, sx2, sep_y, '┬', cyan);
+    }
 
     // ── カラムヘッダー (my + HEADER_ROWS + 1) ─────────────────────────────
     let col_hdr_y = my + HEADER_ROWS + 1;
