@@ -1007,7 +1007,6 @@ fn main() -> Result<()> {
                     _ => {}
                 }
             } else if app.file_dialog.is_some() {
-            } else if app.file_dialog.is_some() {
                 keys::handle_file_dialog_key(&mut app, key, &mut terminal, lh)?;
             } else if app.tree_open && app.tree_focus {
                 // ── Tree pane navigation ──────────────────────────
