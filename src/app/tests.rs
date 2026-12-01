@@ -70,6 +70,7 @@ fn make_test_app(dir: PathBuf) -> App {
         proc_detail: crate::proc::ProcDetail::default(),
         proc_tree: false,
         proc_tree_rows: Vec::new(),
+        proc_jump_stack: Vec::new(),
         right_panel: crate::proc::RightPanel::None,
         right_panel_focus: false,
         thread_entries: Vec::new(),
@@ -1245,4 +1246,74 @@ fn test_toggle_thread_sort_cpu_tie_breaks_by_tid() {
     let tids: Vec<u32> = app.thread_entries.iter().map(|t| t.tid).collect();
     assert_eq!(tids, vec![4, 3, 5]); // 同ティックは TID 昇順
     assert_eq!(app.thread_entries[app.thread_cursor].tid, 4);
+}
+
+fn proc_entry(pid: u32, ppid: u32) -> crate::proc::ProcEntry {
+    crate::proc::ProcEntry {
+        pid,
+        ppid,
+        user: String::new(),
+        cpu: 0.0,
+        mem: 0.0,
+        vsz: 0,
+        rss: 0,
+        stat: "S".into(),
+        command: format!("p{pid}"),
+    }
+}
+
+/// 1 ← 10 ← 100 の親子を CPU ソート風に離れた並びで置き、100 を選択した App
+fn make_proc_app(dir: PathBuf, tree: bool) -> App {
+    let mut app = make_test_app(dir);
+    app.proc_entries = vec![
+        proc_entry(100, 10),
+        proc_entry(50, 1),
+        proc_entry(1, 0),
+        proc_entry(10, 1),
+    ];
+    app.proc_tree = tree;
+    if tree {
+        app.proc_tree_rows = crate::proc::build_proc_tree(&app.proc_entries);
+    }
+    assert!(app.proc_select_pid(100));
+    app
+}
+
+#[test]
+fn test_proc_jump_parent_and_back() {
+    for tree in [false, true] {
+        let tmp = tempdir().unwrap();
+        let mut app = make_proc_app(tmp.path().to_path_buf(), tree);
+        app.proc_jump_parent();
+        assert_eq!(app.proc_cursor_pid(), Some(10));
+        app.proc_jump_parent();
+        assert_eq!(app.proc_cursor_pid(), Some(1));
+        assert_eq!(app.proc_jump_stack, vec![100, 10]);
+        app.proc_jump_back();
+        assert_eq!(app.proc_cursor_pid(), Some(10));
+        app.proc_jump_back();
+        assert_eq!(app.proc_cursor_pid(), Some(100));
+        assert!(app.proc_jump_stack.is_empty());
+    }
+}
+
+#[test]
+fn test_proc_jump_parent_missing_parent_is_noop() {
+    let tmp = tempdir().unwrap();
+    let mut app = make_proc_app(tmp.path().to_path_buf(), false);
+    assert!(app.proc_select_pid(1));
+    let cur = app.proc_cursor;
+    app.proc_jump_parent();
+    assert_eq!(app.proc_cursor, cur);
+    assert!(app.proc_jump_stack.is_empty());
+}
+
+#[test]
+fn test_proc_jump_back_skips_exited_pids() {
+    let tmp = tempdir().unwrap();
+    let mut app = make_proc_app(tmp.path().to_path_buf(), false);
+    app.proc_jump_stack = vec![50, 999];
+    app.proc_jump_back();
+    assert_eq!(app.proc_cursor_pid(), Some(50));
+    assert!(app.proc_jump_stack.is_empty());
 }

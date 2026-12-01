@@ -848,6 +848,8 @@ pub(super) fn render_proc_help_overlay(frame: &mut Frame, app: &App) {
         ("f/Enter",   "FD パネル開閉",      "Toggle FD panel"),
         ("T",         "スレッドパネル開閉", "Toggle thread panel"),
         ("c",         "cgroupパネル開閉", "Toggle cgroup panel"),
+        ("p",         "親プロセスへ移動", "Jump to parent process"),
+        ("BS",        "移動前のプロセスへ戻る", "Back to previous process"),
         ("Tab",       "パネルへフォーカス", "Focus right panel"),
         ("r",         "プロセス一覧を更新", "Refresh list"),
         ("q/Esc",     "パネル閉/ファイルへ", "Close panel/File mode"),

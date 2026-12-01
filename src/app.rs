@@ -240,6 +240,7 @@ pub struct App {
     pub proc_detail: crate::proc::ProcDetail,
     pub proc_tree: bool,
     pub proc_tree_rows: Vec<crate::proc::ProcTreeRow>,
+    pub proc_jump_stack: Vec<u32>, // p で親へ移動する前の PID（Backspace で戻る）
     // ── 右パネル ─────────────────────────────────────────────────────────
     pub right_panel: crate::proc::RightPanel,
     pub right_panel_focus: bool,
@@ -380,6 +381,7 @@ impl App {
             proc_detail: crate::proc::ProcDetail::default(),
             proc_tree: false,
             proc_tree_rows: Vec::new(),
+            proc_jump_stack: Vec::new(),
             right_panel: crate::proc::RightPanel::None,
             right_panel_focus: false,
             thread_entries: Vec::new(),
@@ -460,6 +462,52 @@ impl App {
                 .unwrap_or_else(|| {
                     self.thread_cursor.min(self.thread_entries.len().saturating_sub(1))
                 });
+        }
+    }
+
+    pub fn proc_cursor_pid(&self) -> Option<u32> {
+        let idx = if self.proc_tree {
+            self.proc_tree_rows.get(self.proc_cursor)?.idx
+        } else {
+            self.proc_cursor
+        };
+        self.proc_entries.get(idx).map(|e| e.pid)
+    }
+
+    /// 指定 PID の行へカーソルを移す。一覧に無ければ false
+    pub fn proc_select_pid(&mut self, pid: u32) -> bool {
+        let pos = if self.proc_tree {
+            self.proc_tree_rows
+                .iter()
+                .position(|r| self.proc_entries.get(r.idx).map(|e| e.pid) == Some(pid))
+        } else {
+            self.proc_entries.iter().position(|e| e.pid == pid)
+        };
+        match pos {
+            Some(p) => {
+                self.proc_cursor = p;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn proc_jump_parent(&mut self) {
+        let Some(pid) = self.proc_cursor_pid() else { return };
+        let Some(ppid) = self.proc_entries.iter().find(|e| e.pid == pid).map(|e| e.ppid) else {
+            return;
+        };
+        if ppid != 0 && self.proc_select_pid(ppid) {
+            self.proc_jump_stack.push(pid);
+        }
+    }
+
+    /// 終了済みの PID は捨てて、戻れる PID が見つかるまで pop する
+    pub fn proc_jump_back(&mut self) {
+        while let Some(pid) = self.proc_jump_stack.pop() {
+            if self.proc_select_pid(pid) {
+                return;
+            }
         }
     }
 

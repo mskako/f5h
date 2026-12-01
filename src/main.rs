@@ -441,6 +441,8 @@ fn main() -> Result<()> {
                             }
                         }
                     }
+                    (KeyCode::Char('p'), KeyModifiers::NONE) => app.proc_jump_parent(),
+                    (KeyCode::Backspace, _) => app.proc_jump_back(),
                     (KeyCode::Char('c'), KeyModifiers::NONE) => {
                         // cgroup パネルのトグル
                         if app.right_panel == proc::RightPanel::Cgroup {
@@ -612,6 +614,7 @@ fn main() -> Result<()> {
                                         let pid = e.pid;
                                         app.proc_detail = proc::get_proc_detail(pid, &app.proc_entries);
                                     }
+                                    app.proc_jump_stack.clear();
                                     app.proc_mode = true;
                                 }
                                 "help" => {
