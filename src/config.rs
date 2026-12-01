@@ -39,6 +39,10 @@ pub struct ColorsConfig {
     pub date: String,
     /// 現在日時 (右上の時計)  デフォルト: white
     pub clock: String,
+    /// 検索マッチ行の文字色  デフォルト: yellow
+    pub search_match_fg: String,
+    /// 検索マッチ行の背景色  デフォルト: blue
+    pub search_match_bg: String,
 }
 
 pub fn parse_color(s: &str) -> Color {
@@ -71,6 +75,7 @@ pub struct UiColors {
     pub unit: Style,
     pub date: Style,
     pub clock: Style,
+    pub search_match: Style,
 }
 
 impl UiColors {
@@ -89,6 +94,17 @@ impl UiColors {
             unit: mk(&c.unit, Color::Cyan),
             date: mk(&c.date, Color::White),
             clock: mk(&c.clock, Color::Yellow),
+            search_match: Style::default()
+                .fg(if c.search_match_fg.is_empty() {
+                    Color::Yellow
+                } else {
+                    parse_color(&c.search_match_fg)
+                })
+                .bg(if c.search_match_bg.is_empty() {
+                    Color::Blue
+                } else {
+                    parse_color(&c.search_match_bg)
+                }),
         }
     }
 }

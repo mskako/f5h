@@ -893,8 +893,8 @@ fn render_file_list(frame: &mut Frame, area: Rect, app: &App, lh: usize) {
             let file_style = if is_cur {
                 base_style.add_modifier(Modifier::REVERSED)
             } else if is_match {
-                // 検索マッチ: 白反転
-                Style::default().fg(Color::White).add_modifier(Modifier::REVERSED)
+                // 検索マッチ（カーソルのREVERSEDと混同しないよう反転は使わない。色はconfig.tomlで変更可）
+                app.ui_colors.search_match
             } else if is_tagged {
                 Style::default().fg(Color::Yellow)
             } else {
