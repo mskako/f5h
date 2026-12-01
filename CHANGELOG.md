@@ -22,17 +22,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `Up`/`Down` recall previously-jumped-to directories, most-recent-first, shell-history style — `Up` stashes the in-progress input as a draft and walks older entries, `Down` walks back and restores the draft past the newest entry
   - History persists to `~/.config/f5h/dir_jump_history` (newest first, capped at 200 entries)
 - **Search status bar indicator**: after confirming a search (`Enter`), the bottom status bar shows the active pattern and match position, e.g. ` /main 2/5` (pattern truncated to 20 columns; position omitted when there are no matches)
+- **Proc mode cgroup panel** (`c`, read-only): third right panel showing the selected process's cgroup v2 chain from root to leaf with per-level CPU % / memory / pids, plus the selected level's `memory.max` / `memory.high` / `cpu.max` / `pids.max`, PSI `some avg10` (cpu / memory / io), and controllers; `Tab` + `j`/`k` picks an ancestor; auto-refreshes and follows the list cursor; `[CG]` tag when too narrow. Reads `/sys/fs/cgroup` directly (new `src/cgroup.rs`)
+- **Quit and print directory** (`Q`, action `quit_cd`): quits and prints the directory shown at exit to stdout, so a shell wrapper function can `cd` there; plain `q` prints nothing
+- **Proc mode parent jump**: `p` moves the cursor to the selected process's parent (works in list and tree view; repeat to climb ancestors), `Backspace` steps back through the jump history; no-op when the parent isn't listed
 
 ### Changed
 
 - **Threads panel header**: the truncated `PID:123` label is gone (the PID is already shown in the 7-row header above); the header is now a properly aligned column header `TID ST TIME NAME` matching the data rows
 - **FD panel header**: the truncated `FD:1~` PID display replaced with an untruncated right-aligned `[PID:nnnn]` tag (the panel stays pinned to that PID)
 - **Thread cursor tracking**: the Threads panel cursor now tracks the selected thread by TID across auto-refreshes (previously the cursor index was only clamped, so the selection could silently move to a different thread)
-- **Search match highlight**: matched rows now use white reversed-video instead of light-green underline, for better legibility against `LS_COLORS` file coloring
+- **Search match highlight**: matched rows now use yellow text on a blue background instead of light-green underline — no reversed video, so matches stay distinguishable from the cursor row; configurable via `[colors]` `search_match_fg` / `search_match_bg`
 
 ### Fixed
 
 - Proc mode header: a long process-state description (e.g. `スリープ マルチスレッド フォアグラウンド`) could overwrite the right border `│` on the first header row — the available-width calculation omitted the leading ` PID:` label width
+- Proc mode borders: missing `┬` junctions where the header's left/right divider meets the top border and where the right panel divider meets the header separator
 
 ## [0.2.1] - 2026-06-27
 

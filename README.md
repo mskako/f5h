@@ -81,7 +81,21 @@ All bindings (except arrow keys) are remappable in `config.toml`.
 | `Home` | Toggle tag on all entries |
 | `!` `@` `#` `%` | 1 / 2 / 3 / 5 column mode |
 | `Tab` | Directory tree pane (toggle) |
-| `q` | Quit |
+| `q` | Quit (shell stays in the directory it was launched from) |
+| `Q` | Quit and print the current directory to stdout, e.g. for a shell wrapper that `cd`s there — see [Quit and cd](#quit-and-cd) below |
+
+### Quit and cd
+
+f5h is a subprocess, so it cannot change your shell's working directory by itself. `Q` prints the directory shown when you quit to stdout (nothing is printed for a plain `q`); wrap the binary in a shell function to `cd` into it:
+
+```sh
+# ~/.bashrc or ~/.zshrc
+f5h() {
+    local dir
+    dir=$(command f5h "$@")
+    [ -n "$dir" ] && cd -- "$dir"
+}
+```
 
 ### File Operations
 
@@ -104,7 +118,7 @@ All bindings (except arrow keys) are remappable in `config.toml`.
 | `n` | Jump to next match |
 | `N` | Jump to previous match |
 
-Type to search (partial match, case-insensitive, regex supported). `Enter` confirms and keeps highlights active. `Esc` cancels and returns to the original position. After confirming, `n`/`N` continue navigating matches, and the status bar shows the active pattern and match position (e.g. ` /main 2/5`). `Esc` in normal mode clears the highlights. Navigating to a different directory clears the search automatically. Matched rows are highlighted white reversed-video (the cursor row keeps its usual ls-color reversed-video highlight so it stays distinguishable).
+Type to search (partial match, case-insensitive, regex supported). `Enter` confirms and keeps highlights active. `Esc` cancels and returns to the original position. After confirming, `n`/`N` continue navigating matches, and the status bar shows the active pattern and match position (e.g. ` /main 2/5`). `Esc` in normal mode clears the highlights. Navigating to a different directory clears the search automatically. Matched rows are highlighted with yellow text on a blue background (no reversed video, so they stay distinguishable from the cursor row's ls-color reversed-video highlight); the colors can be changed with `search_match_fg` / `search_match_bg` under `[colors]`.
 
 ### Sort Dialog (`s`)
 
@@ -155,10 +169,10 @@ Remote operations (fetch / push / pull) prompt for an SSH passphrase. Leave blan
 
 ### Process Viewer (`:proc`)
 
-Open with `:proc` in the func dialog. Shows a top/ps-like process list with a 7-row system-info header. The FD and Threads views are right-side panels (not full-screen) — they open next to the process list when the terminal is at least 100 columns wide.
+Open with `:proc` in the func dialog. Shows a top/ps-like process list with a 7-row system-info header. The FD, Threads, and cgroup views are right-side panels (not full-screen) — they open next to the process list when the terminal is at least 100 columns wide.
 
 ```
-t:Tree  T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
+t:Tree  T:Threads  c:Cgroup  p:Parent  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
 ╭─ Process ─── 123 ──────────────────────────── 12:34:56 ─── f5h v0.2.0 ─╮
 │ Load 0.12 0.08 0.05       │ PID:  1234  PPID:   1  TTY:pts/0            │
 │ CPU  8 cores              │  User:alice       State:Sleeping High-prio   │
@@ -198,6 +212,9 @@ t:Tree  T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
 | `PageUp` / `PageDown` | Scroll page (list or focused panel) |
 | `t` | Toggle process tree view |
 | `T` | Toggle Threads panel (right side) |
+| `c` | Toggle cgroup panel (right side) |
+| `p` | Jump to the parent process (repeat to climb ancestors) |
+| `Backspace` | Go back to where you were before `p` |
 | `s` | Cycle sort mode (CPU → MEM → PID → USER → CMD); same key toggles asc/desc. Threads panel focused: toggle thread sort TID ⇔ CPU time |
 | `x` | Open signal menu for selected process |
 | `f` / `Enter` | Toggle FD panel (right side) for selected process |
@@ -238,7 +255,9 @@ The cursor row applies the same color with reversed video, so the state remains 
 
 While the Threads panel is focused (`Tab`), the right side of the 7-row header switches to detail for the selected thread: TID, PID, position (n/m), thread name, state description, cumulative CPU time, priority, nice, and last-run CPU. Pressing `s` toggles the sort order between TID ascending and CPU-time descending — the active order is shown as `[TID▲]` / `[TIME▼]` in the panel header, and the selected thread is kept selected across sorts and refreshes.
 
-Both panels require a terminal at least 100 columns wide to display; below that, the panel stays open but hidden, and a `[FD]` / `[THR]` tag appears in the column header as a reminder. Press `Tab` to move focus into an open panel (`j`/`k`/`g`/`G`/PageUp/PageDown scroll it) and `Tab`/`Esc`/`q` to move focus back.
+**cgroup panel** (`c`, read-only): shows the cgroup v2 hierarchy of the process under the list cursor, from the root down to its own cgroup (e.g. `/ → user.slice → user-1000.slice → session-1.scope`), with CPU % (sampled between refreshes), `memory.current`, and `pids.current` for each level. Below the chain, the selected level's detail is shown: memory current / `memory.max` / `memory.high`, `cpu.max` quota, `pids.max`, PSI pressure (`some avg10` for cpu / memory / io; yellow ≥ 10, red ≥ 50), and enabled controllers. Focus the panel (`Tab`) and use `j`/`k` to pick an ancestor and see its limits. Data is read directly from `/sys/fs/cgroup`; auto-refreshes every tick and follows the list cursor.
+
+All panels require a terminal at least 100 columns wide to display; below that, the panel stays open but hidden, and a `[FD]` / `[THR]` / `[CG]` tag appears in the column header as a reminder. Press `Tab` to move focus into an open panel (`j`/`k`/`g`/`G`/PageUp/PageDown scroll it) and `Tab`/`Esc`/`q` to move focus back.
 
 The process list auto-refreshes every 500 ms. All process data is read directly from `/proc` — no `ps` subprocess is spawned. TTY is decoded from the kernel tty_nr field (`pts/N`, `ttyN`, `ttySN`).
 
@@ -302,6 +321,8 @@ label  = "cyan"    # field labels
 unit   = "cyan"    # measurement units (Gi / Ki / B / %)
 date   = "white"   # file timestamps
 clock  = "white"   # live clock
+search_match_fg = "yellow"  # search match text color
+search_match_bg = "blue"    # search match background color
 ls_colors = ""     # empty = use $LS_COLORS / $LSCOLORS
 ```
 
@@ -327,6 +348,7 @@ home_dir     = "~"
 tag_move     = "Space"
 tag_all      = "Home"
 quit         = "q"
+quit_cd      = "Q"
 col_mode_1   = "!"
 col_mode_2   = "@"
 col_mode_3   = "#"
