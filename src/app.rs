@@ -185,6 +185,8 @@ pub struct App {
     pub tagged: Vec<bool>,
     pub col_mode: u8,
     pub quit: bool,
+    /// 終了時にカレントディレクトリを標準出力へ表示するか (quit_cd アクション)
+    pub quit_print_dir: bool,
     pub tree_open: bool,
     pub tree_focus: bool,
     pub tree_cursor: usize,
@@ -319,6 +321,7 @@ impl App {
             tagged: Vec::new(),
             col_mode: 2,
             quit: false,
+            quit_print_dir: false,
             tree_open: false,
             tree_focus: false,
             tree_cursor: 0,

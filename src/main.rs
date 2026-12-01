@@ -1064,6 +1064,10 @@ fn main() -> Result<()> {
                     Action::TagMove => app.tag_toggle_move(lh),
                     Action::TagAll => app.tag_all(),
                     Action::Quit => app.quit = true,
+                    Action::QuitCd => {
+                        app.quit = true;
+                        app.quit_print_dir = true;
+                    }
                     Action::ColMode1 => app.col_mode = 1,
                     Action::ColMode2 => app.col_mode = 2,
                     Action::ColMode3 => app.col_mode = 3,
@@ -1288,6 +1292,11 @@ fn main() -> Result<()> {
     // ターミナルタブタイトルをリセット
     print!("\x1b]0;\x07");
     std::io::stdout().flush().ok();
+
+    // quit_cd: 終了時のカレントディレクトリを標準出力へ表示（シェル側でcdする用）
+    if app.quit_print_dir {
+        println!("{}", app.current_dir.display());
+    }
 
     Ok(())
 }

@@ -17,6 +17,7 @@ fn make_test_app(dir: PathBuf) -> App {
         tagged: Vec::new(),
         col_mode: 2,
         quit: false,
+        quit_print_dir: false,
         tree_open: false,
         tree_focus: false,
         tree_cursor: 0,
