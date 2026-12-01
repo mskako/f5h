@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-01
+
+### Fixed
+
+- File dialogs (copy `c`, move `m`, delete `d`, permissions `a`, mkdir `K`) ignored every key, including `Esc` and `Enter`, so the app appeared frozen once a dialog opened — a leftover empty branch from the 0.2.1 code split swallowed the keys before they reached the dialog handler (present since 0.2.1)
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
