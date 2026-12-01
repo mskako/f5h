@@ -6,7 +6,7 @@ A Unix TUI file manager inspired by FILMTN, a DOS-era file manager for PC-98 by 
 
 ```
 e:Edit  x:Run  ::Func  b:Git  Tab:Tree  s:Sort  /:Search  ~:Home  J:Jump  K:MkDir  c:Copy  m:Move  d:Del  a:Perm  q:Quit
-╭─ Volume Info ───────────────── Path ─── 12:34:56 ─── f5h v0.2.0 ─╮
+╭─ Volume Info ───────────────── Path ─── 12:34:56 ─── f5h v0.3.0 ─╮
 │ /dev/sda1 (ext4)            │ /home/user/src                         main ↑2↓1 │
  Free:          897Gi ├─ File Info ──────────────────────────────────────────────────┤
  Curr:  204800  12Fs │ File: main.rs                                                  │
@@ -173,18 +173,18 @@ Open with `:proc` in the func dialog. Shows a top/ps-like process list with a 7-
 
 ```
 t:Tree  T:Threads  c:Cgroup  p:Parent  f:FD  Tab:Panel  x:Kill  r:Refresh  s:Sort  q:Close
-╭─ Process ─── 123 ──────────────────────────── 12:34:56 ─── f5h v0.2.0 ─╮
-│ Load 0.12 0.08 0.05       │ PID:  1234  PPID:   1  TTY:pts/0            │
-│ CPU  8 cores              │  User:alice       State:Sleeping High-prio   │
-│ Mem  4.2Gi/15.5Gi  27%   │ %CPU: 2.3  %MEM: 1.1  VSZ:  45Mi  RSS: 12Mi │
-│ Swap 0B/2.0Gi     0%     │ CMD: cargo                                    │
-│ Up   2d 03:12:45          │ args: cargo run --release                    │
-│                           │ Started: 2026-04-18 09:12  Elapsed: 00:05:21 │
-│                           │ CWD: /home/user/project  Threads:4  FDs:12   │
-├───────────────────────────┴─────────────────────────────┬──────────────┤
-│   PID   PPID USER      %CPU  %MEM     VSZ    RSS│  FD  TYPE [PID:1234]│
-│  1234      1 alice      2.3   1.1   45Mi   12Mi │  3  socket TCP...   │
-╰── T:Threads  f:FD  Tab:Panel  x:Kill  r:Refresh ─┴──────────────────╯
+╭─ Process ─── 123 ─────────┬────────────────── 12:34:56 ─── f5h v0.3.0 ─╮
+│ Load 0.12 0.08 0.05       │ PID:  1234  PPID:   1  TTY:pts/0           │
+│ CPU  8 cores              │  User:alice       State:Sleeping High-prio │
+│ Mem  4.2Gi/15.5Gi  27%    │ %CPU: 2.3  %MEM: 1.1  VSZ:  45Mi  RSS: 12Mi│
+│ Swap 0B/2.0Gi     0%      │ CMD: cargo                                 │
+│ Up   2d 03:12:45          │ args: cargo run --release                  │
+│                           │ Started: 2026-04-18 09:12 Elapsed: 00:05:21│
+│                           │ CWD: /home/user/project  Threads:4  FDs:12 │
+├───────────────────────────┴──────────────────────┬─────────────────────┤
+│   PID   PPID USER      %CPU  %MEM     VSZ    RSS │  FD  TYPE [PID:1234]│
+│  1234      1 alice      2.3   1.1   45Mi   12Mi  │  3  socket TCP...   │
+╰──────────────────────────────────────────────────┴── F1:Help  1/2 Page ╯
 ```
 
 **Header panels:**
