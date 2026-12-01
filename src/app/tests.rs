@@ -84,6 +84,12 @@ fn make_test_app(dir: PathBuf) -> App {
         fd_error: None,
         fd_cursor: 0,
         fd_offset: 0,
+        cgroup_nodes: Vec::new(),
+        cgroup_cpu: Vec::new(),
+        cgroup_error: None,
+        cgroup_cursor: 0,
+        cgroup_pid: 0,
+        cgroup_prev: HashMap::new(),
         is_root: false,
     };
     app.load_entries().unwrap();

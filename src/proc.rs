@@ -129,6 +129,7 @@ pub enum RightPanel {
     None,
     Fd,
     Threads,
+    Cgroup,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

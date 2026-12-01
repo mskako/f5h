@@ -255,6 +255,12 @@ pub struct App {
     pub fd_error: Option<String>,
     pub fd_cursor: usize,
     pub fd_offset: usize,
+    pub cgroup_nodes: Vec<crate::cgroup::CgroupNode>,
+    pub cgroup_cpu: Vec<Option<f32>>, // cgroup_nodes と同じ並び。初回サンプルは None
+    pub cgroup_error: Option<String>,
+    pub cgroup_cursor: usize, // 祖先チェーン上の選択位置
+    pub cgroup_pid: u32,
+    pub cgroup_prev: HashMap<String, (u64, std::time::Instant)>,
     // ── root 警告 ─────────────────────────────────────────────────────────
     pub is_root: bool,
 }
@@ -388,6 +394,12 @@ impl App {
             fd_error: None,
             fd_cursor: 0,
             fd_offset: 0,
+            cgroup_nodes: Vec::new(),
+            cgroup_cpu: Vec::new(),
+            cgroup_error: None,
+            cgroup_cursor: 0,
+            cgroup_pid: 0,
+            cgroup_prev: HashMap::new(),
             is_root: unsafe { libc::geteuid() } == 0,
         };
         app.load_entries()?;
@@ -449,6 +461,40 @@ impl App {
                     self.thread_cursor.min(self.thread_entries.len().saturating_sub(1))
                 });
         }
+    }
+
+    /// cgroup チェーンを読み直す。PID が変わったか reset_cursor のときは leaf を選択する
+    pub fn reload_cgroup(&mut self, pid: u32, reset_cursor: bool) {
+        let pid_changed = pid != self.cgroup_pid;
+        self.cgroup_pid = pid;
+        let path = match crate::cgroup::proc_cgroup_path(pid) {
+            Ok(p) => p,
+            Err(e) => {
+                self.cgroup_nodes.clear();
+                self.cgroup_cpu.clear();
+                self.cgroup_error = Some(e);
+                return;
+            }
+        };
+        let nodes = crate::cgroup::read_cgroup_chain(&path);
+        let now = std::time::Instant::now();
+        self.cgroup_cpu = nodes
+            .iter()
+            .map(|n| {
+                let usage = n.cpu_usage_usec?;
+                let pct = self.cgroup_prev.get(&n.path).and_then(|&(prev, t)| {
+                    let dt = now.duration_since(t).as_micros() as f64;
+                    (dt > 0.0 && usage >= prev).then(|| ((usage - prev) as f64 / dt * 100.0) as f32)
+                });
+                self.cgroup_prev.insert(n.path.clone(), (usage, now));
+                pct
+            })
+            .collect();
+        if reset_cursor || pid_changed || self.cgroup_cursor >= nodes.len() {
+            self.cgroup_cursor = nodes.len().saturating_sub(1);
+        }
+        self.cgroup_nodes = nodes;
+        self.cgroup_error = None;
     }
 
     /// スレッド一覧のソート切替（TID昇順 ⇔ CPU時間降順）。選択中の TID を維持する

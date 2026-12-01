@@ -269,6 +269,7 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
             match app.right_panel {
                 RightPanel::Fd => " [FD]",
                 RightPanel::Threads => " [THR]",
+                RightPanel::Cgroup => " [CG]",
                 RightPanel::None => "",
             }
         } else { "" };
@@ -374,6 +375,9 @@ pub(super) fn render_proc_view(frame: &mut Frame, main_area: Rect, app: &App) {
                 buf, sx2 + 1, col_hdr_y, list_start_y, panel_w, list_h, app,
             ),
             RightPanel::Threads => render_thread_panel(
+                buf, sx2 + 1, col_hdr_y, list_start_y, panel_w, list_h, app,
+            ),
+            RightPanel::Cgroup => render_cgroup_panel(
                 buf, sx2 + 1, col_hdr_y, list_start_y, panel_w, list_h, app,
             ),
             RightPanel::None => {}
@@ -574,6 +578,125 @@ fn render_thread_panel(
     }
 }
 
+/// cgroup パネル（右半分）: 上段に root→leaf の祖先チェーン、下段に選択ノードの制限・PSI
+fn render_cgroup_panel(
+    buf: &mut Buffer,
+    x: u16,
+    hdr_y: u16,
+    content_y: u16,
+    w: usize,
+    list_h: usize,
+    app: &App,
+) {
+    use crate::cgroup::Limit;
+    let lc     = app.ui_colors.label;
+    let yellow = app.ui_colors.title;
+    let cyan   = app.ui_colors.border;
+    let white  = Style::default().fg(Color::White);
+    let red    = Style::default().fg(Color::Red);
+
+    const NUM_W: usize = 19; // " {cpu:>5} {mem:>6} {pids:>5}"
+    let name_w = w.saturating_sub(NUM_W + 1);
+    let hdr = format!(" {}{:>5} {:>6} {:>5}", padr("CGROUP", name_w), "CPU%", "MEM", "PIDS");
+    blit(buf, x, hdr_y, &padr(&hdr, w), w, lc);
+
+    let mut lines: Vec<Vec<(String, Style)>> = Vec::new();
+    let mut sel_line = None;
+
+    if let Some(ref err_msg) = app.cgroup_error {
+        lines.push(vec![(format!(" ⚠ {}", err_msg), red)]);
+    } else {
+        let size = |v: u64| { let (n, u) = fmt_cpt_parts(v); format!("{n}{u}") };
+        let lim_size = |l: Limit| match l {
+            Limit::Max => "∞".to_string(),
+            Limit::Value(v) => size(v),
+            Limit::Unknown => "-".to_string(),
+        };
+        let lim_num = |l: Limit| match l {
+            Limit::Max => "∞".to_string(),
+            Limit::Value(v) => v.to_string(),
+            Limit::Unknown => "-".to_string(),
+        };
+
+        for (i, n) in app.cgroup_nodes.iter().enumerate() {
+            let prefix = if i == 0 { String::new() } else { format!("{}└ ", "  ".repeat(i - 1)) };
+            let cpu = app.cgroup_cpu.get(i).copied().flatten()
+                .map(|c| format!("{c:.1}")).unwrap_or_else(|| "-".into());
+            let mem = n.mem_current.map(size).unwrap_or_else(|| "-".into());
+            let pids = n.pids_current.map(|p| p.to_string()).unwrap_or_else(|| "-".into());
+            let line = format!(
+                " {}{:>5} {:>6} {:>5}",
+                padr(&format!("{prefix}{}", n.name), name_w), cpu, mem, pids
+            );
+            if i == app.cgroup_cursor { sel_line = Some(lines.len()); }
+            lines.push(vec![(line, white)]);
+        }
+
+        if let Some(n) = app.cgroup_nodes.get(app.cgroup_cursor) {
+            lines.push(vec![(" ".to_string() + &"─".repeat(w.saturating_sub(2)), cyan)]);
+            lines.push(vec![(format!(" {}", n.path), yellow)]);
+            let mem_cur = n.mem_current.map(size).unwrap_or_else(|| "-".into());
+            lines.push(vec![
+                (" mem  ".into(), lc),
+                (format!("{} / {}", mem_cur, lim_size(n.mem_max)), white),
+                ("  high ".into(), lc),
+                (lim_size(n.mem_high), white),
+            ]);
+            let cpu_s = match n.cpu_max {
+                Some((Limit::Value(q), period)) if period > 0 => {
+                    format!("{:.0}% ({}/{})", q as f64 / period as f64 * 100.0, q, period)
+                }
+                Some((Limit::Max, period)) => format!("∞ (period {period})"),
+                _ => "-".into(),
+            };
+            lines.push(vec![(" cpu  ".into(), lc), (cpu_s, white)]);
+            let pids_cur = n.pids_current.map(|p| p.to_string()).unwrap_or_else(|| "-".into());
+            lines.push(vec![
+                (" pids ".into(), lc),
+                (format!("{} / {}", pids_cur, lim_num(n.pids_max)), white),
+            ]);
+            let mut psi_line = vec![(" PSI ".to_string(), lc)];
+            for (lbl, v) in ["cpu", "mem", "io"].iter().zip(n.psi.iter()) {
+                let (txt, st) = match v {
+                    Some(p) if *p >= 50.0 => (format!("{p:.2}"), red),
+                    Some(p) if *p >= 10.0 => (format!("{p:.2}"), Style::default().fg(Color::Yellow)),
+                    Some(p) => (format!("{p:.2}"), white),
+                    None => ("-".into(), white),
+                };
+                psi_line.push((format!(" {lbl} "), lc));
+                psi_line.push((txt, st));
+            }
+            psi_line.push((" (avg10)".into(), lc));
+            lines.push(psi_line);
+            lines.push(vec![(" ctrl ".into(), lc), (n.controllers.clone(), white)]);
+        }
+    }
+
+    for row_i in 0..list_h {
+        let screen_y = content_y + row_i as u16;
+        blit(buf, x, screen_y, &" ".repeat(w), w, Style::default());
+        let Some(segs) = lines.get(row_i) else { continue };
+        let mut cx = x;
+        let mut left = w;
+        for (txt, st) in segs {
+            if left == 0 { break; }
+            let st = if sel_line == Some(row_i) {
+                if app.right_panel_focus {
+                    st.add_modifier(Modifier::REVERSED)
+                } else {
+                    st.bg(Color::DarkGray)
+                }
+            } else {
+                *st
+            };
+            let t = trunc(txt, left);
+            let tw = sw(&t);
+            blit(buf, cx, screen_y, &t, left, st);
+            cx += tw as u16;
+            left -= tw;
+        }
+    }
+}
 
 /// スレッドパネルにフォーカス中、7 行ヘッダーの右側を選択スレッドの詳細表示に差し替える
 fn render_thread_detail_header(buf: &mut Buffer, sx1: u16, iy: u16, rw: usize, app: &App) {
@@ -724,6 +847,7 @@ pub(super) fn render_proc_help_overlay(frame: &mut Frame, app: &App) {
         ("x",         "シグナル送信メニュー", "Signal menu"),
         ("f/Enter",   "FD パネル開閉",      "Toggle FD panel"),
         ("T",         "スレッドパネル開閉", "Toggle thread panel"),
+        ("c",         "cgroupパネル開閉", "Toggle cgroup panel"),
         ("Tab",       "パネルへフォーカス", "Focus right panel"),
         ("r",         "プロセス一覧を更新", "Refresh list"),
         ("q/Esc",     "パネル閉/ファイルへ", "Close panel/File mode"),

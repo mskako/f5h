@@ -353,6 +353,7 @@ fn render_menu(frame: &mut Frame, area: Rect, app: &App) {
         static PROC_PANEL_OPEN_MENU: &[(&str, &str)] = &[
             ("t", "ツリー "),
             ("T", "スレッド "),
+            ("c", "cgroup "),
             ("f", "FD "),
             ("Tab", "パネル移動 "),
             ("x", "シグナル "),
@@ -362,6 +363,7 @@ fn render_menu(frame: &mut Frame, area: Rect, app: &App) {
         static PROC_PANEL_OPEN_MENU_EN: &[(&str, &str)] = &[
             ("t", "Tree "),
             ("T", "Threads "),
+            ("c", "Cgroup "),
             ("f", "FD "),
             ("Tab", "Panel "),
             ("x", "Kill "),
@@ -377,6 +379,7 @@ fn render_menu(frame: &mut Frame, area: Rect, app: &App) {
         static PROC_MENU: &[(&str, &str)] = &[
             ("t", "ツリー "),
             ("T", "スレッド "),
+            ("c", "cgroup "),
             ("f/RET", "FD "),
             ("x", "シグナル "),
             ("r", "更新 "),
@@ -386,6 +389,7 @@ fn render_menu(frame: &mut Frame, area: Rect, app: &App) {
         static PROC_MENU_EN: &[(&str, &str)] = &[
             ("t", "Tree "),
             ("T", "Threads "),
+            ("c", "Cgroup "),
             ("f/RET", "FD "),
             ("x", "Kill "),
             ("r", "Refresh "),

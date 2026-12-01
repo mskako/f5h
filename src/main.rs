@@ -1,4 +1,5 @@
 mod app;
+mod cgroup;
 mod config;
 mod fs_utils;
 mod proc;
@@ -110,10 +111,12 @@ fn main() -> Result<()> {
             if app.proc_mode && app.proc_signal_menu.is_none() {
                 refresh_procs!(app);
                 // スレッドパネルは左リストと同期して更新
-                if app.right_panel == proc::RightPanel::Threads {
-                    let pid = app.proc_detail.pid;
-                    if pid > 0 {
-                        app.reload_threads(pid, false);
+                let pid = app.proc_detail.pid;
+                if pid > 0 {
+                    match app.right_panel {
+                        proc::RightPanel::Threads => app.reload_threads(pid, false),
+                        proc::RightPanel::Cgroup => app.reload_cgroup(pid, false),
+                        _ => {}
                     }
                 }
             }
@@ -158,6 +161,9 @@ fn main() -> Result<()> {
                                 proc::RightPanel::Threads => {
                                     if app.thread_cursor > 0 { app.thread_cursor -= 1; }
                                 }
+                                proc::RightPanel::Cgroup => {
+                                    if app.cgroup_cursor > 0 { app.cgroup_cursor -= 1; }
+                                }
                                 proc::RightPanel::None => {}
                             }
                         }
@@ -169,6 +175,9 @@ fn main() -> Result<()> {
                                 proc::RightPanel::Threads => {
                                     if app.thread_cursor + 1 < app.thread_entries.len() { app.thread_cursor += 1; }
                                 }
+                                proc::RightPanel::Cgroup => {
+                                    if app.cgroup_cursor + 1 < app.cgroup_nodes.len() { app.cgroup_cursor += 1; }
+                                }
                                 proc::RightPanel::None => {}
                             }
                         }
@@ -176,6 +185,7 @@ fn main() -> Result<()> {
                             match app.right_panel {
                                 proc::RightPanel::Fd => { app.fd_cursor = 0; }
                                 proc::RightPanel::Threads => { app.thread_cursor = 0; }
+                                proc::RightPanel::Cgroup => { app.cgroup_cursor = 0; }
                                 proc::RightPanel::None => {}
                             }
                         }
@@ -186,6 +196,9 @@ fn main() -> Result<()> {
                                 }
                                 proc::RightPanel::Threads => {
                                     app.thread_cursor = app.thread_entries.len().saturating_sub(1);
+                                }
+                                proc::RightPanel::Cgroup => {
+                                    app.cgroup_cursor = app.cgroup_nodes.len().saturating_sub(1);
                                 }
                                 proc::RightPanel::None => {}
                             }
@@ -198,6 +211,7 @@ fn main() -> Result<()> {
                                 proc::RightPanel::Threads => {
                                     app.thread_cursor = app.thread_cursor.saturating_sub(panel_lh);
                                 }
+                                proc::RightPanel::Cgroup => { app.cgroup_cursor = 0; }
                                 proc::RightPanel::None => {}
                             }
                         }
@@ -210,6 +224,9 @@ fn main() -> Result<()> {
                                 proc::RightPanel::Threads => {
                                     app.thread_cursor = (app.thread_cursor + panel_lh)
                                         .min(app.thread_entries.len().saturating_sub(1));
+                                }
+                                proc::RightPanel::Cgroup => {
+                                    app.cgroup_cursor = app.cgroup_nodes.len().saturating_sub(1);
                                 }
                                 proc::RightPanel::None => {}
                             }
@@ -225,6 +242,9 @@ fn main() -> Result<()> {
                                 }
                                 proc::RightPanel::Threads => {
                                     app.reload_threads(app.thread_pid, false);
+                                }
+                                proc::RightPanel::Cgroup => {
+                                    app.reload_cgroup(app.cgroup_pid, false);
                                 }
                                 proc::RightPanel::None => {}
                             }
@@ -330,8 +350,10 @@ fn main() -> Result<()> {
                     }
                     (KeyCode::Char('r'), KeyModifiers::NONE) => {
                         refresh_procs!(app);
-                        if app.right_panel == proc::RightPanel::Threads {
-                            app.reload_threads(app.thread_pid, false);
+                        match app.right_panel {
+                            proc::RightPanel::Threads => app.reload_threads(app.thread_pid, false),
+                            proc::RightPanel::Cgroup => app.reload_cgroup(app.cgroup_pid, false),
+                            _ => {}
                         }
                     }
                     (KeyCode::Char('t'), KeyModifiers::NONE) => {
@@ -419,6 +441,26 @@ fn main() -> Result<()> {
                             }
                         }
                     }
+                    (KeyCode::Char('c'), KeyModifiers::NONE) => {
+                        // cgroup パネルのトグル
+                        if app.right_panel == proc::RightPanel::Cgroup {
+                            app.right_panel = proc::RightPanel::None;
+                            app.right_panel_focus = false;
+                        } else {
+                            let pid = if app.proc_tree {
+                                app.proc_tree_rows.get(app.proc_cursor)
+                                    .and_then(|r| app.proc_entries.get(r.idx))
+                                    .map(|e| e.pid).unwrap_or(0)
+                            } else {
+                                app.proc_entries.get(app.proc_cursor).map(|e| e.pid).unwrap_or(0)
+                            };
+                            if pid > 0 {
+                                app.reload_cgroup(pid, true);
+                                app.right_panel = proc::RightPanel::Cgroup;
+                                app.right_panel_focus = false;
+                            }
+                        }
+                    }
                     (KeyCode::Tab, KeyModifiers::NONE) => {
                         let panel_visible = app.right_panel != proc::RightPanel::None
                             && term_w.saturating_sub(2) >= ui::PROC_PANEL_MIN_IW;
@@ -457,8 +499,10 @@ fn main() -> Result<()> {
                         let pid = e.pid;
                         app.proc_detail = proc::get_proc_detail(pid, &app.proc_entries);
                         // スレッドパネルは左カーソルの PID を追従
-                        if app.right_panel == proc::RightPanel::Threads {
-                            app.reload_threads(pid, true);
+                        match app.right_panel {
+                            proc::RightPanel::Threads => app.reload_threads(pid, true),
+                            proc::RightPanel::Cgroup => app.reload_cgroup(pid, true),
+                            _ => {}
                         }
                     }
                 }
